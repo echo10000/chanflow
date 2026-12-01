@@ -28,6 +28,8 @@ import java.io.File
 
 @Composable
 internal fun Library(vm: FlowViewModel, jobs: List<WorkInfo>, onDelete: (List<MediaPost>, Boolean) -> Unit) {
+    var updating by remember { mutableStateOf<SavedThread?>(null) }
+    updating?.let { UpdateThreadDialog(vm, it) { updating = null } }
     var recent by rememberSaveable { mutableStateOf(false) }
     var queries by rememberSaveable { mutableStateOf(mapOf<String, String>()) }
     var filter by rememberSaveable { mutableStateOf("All") }
@@ -83,6 +85,7 @@ internal fun Library(vm: FlowViewModel, jobs: List<WorkInfo>, onDelete: (List<Me
                     Icon(Icons.AutoMirrored.Outlined.ArrowBack, null, Modifier.size(14.dp)); Text(" All threads", fontSize = 11.sp)
                 }
                 Spacer(Modifier.weight(1f))
+                TextButton(onClick = { updating = folder }) { Text("Update thread", fontSize = 11.sp) }
                 IconButton(onClick = { onDelete(folder.files, false) }) { Icon(Icons.Outlined.DeleteOutline, "Delete saved thread ${folder.key}", Modifier.size(18.dp), tint = Gray) }
             }
             Text(folder.title, fontSize = 17.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)

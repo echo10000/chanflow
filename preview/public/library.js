@@ -1,4 +1,4 @@
-export function createLibrary({state,main,$,icon,escape,bytes,groupThreads,threadKey,imageSource,clearTileUrls,rememberScroll,restoreScroll,navigate,openSaved,openHistory,confirmBatchDelete,savePosts,updateDownloadBanner,sidebar,relativeTime,toast}) {
+export function createLibrary({updateThread,state,main,$,icon,escape,bytes,groupThreads,threadKey,imageSource,clearTileUrls,rememberScroll,restoreScroll,navigate,openSaved,openHistory,confirmBatchDelete,savePosts,updateDownloadBanner,sidebar,relativeTime,toast}) {
   const views=new Map();
   return function renderSaved(){
     clearTileUrls();
@@ -13,7 +13,7 @@ export function createLibrary({state,main,$,icon,escape,bytes,groupThreads,threa
     const selectLabel=root?'Select threads':'Select files';
     main.innerHTML=`<header class="page-top"><div><h1>Library</h1><p>${groups.length} ${groups.length===1?"thread":"threads"} / ${state.saved.length} ${state.saved.length===1?"file":"files"} / ${bytes(total)} on this device</p></div>${folder?`<button class="text-button" id="play-folder">${icon('play')}${folder.files.some(p=>watched.has(p.key))?'Resume thread':'Play thread'}</button>`:''}</header>
       <div class="library-tabs"><button class="library-tab ${!recent?'active':''}" id="saved-tab">Downloads</button><button class="library-tab ${recent?'active':''}" id="history-tab">Recently watched</button></div>
-      ${folder?`<div class="folder-navigation"><button class="text-button" id="all-saved-threads">${icon('arrow')}All threads</button><button class="text-button danger-text" id="delete-folder">${icon('trash')}Delete thread</button></div><div class="folder-heading"><h2>${escape(folder.title)}</h2><p>/${folder.board}/ &nbsp; #${folder.thread} / ${folder.files.length} files / ${bytes(folder.bytes)}</p></div>`:''}
+      ${folder?`<div class="folder-navigation"><button class="text-button" id="all-saved-threads">${icon('arrow')}All threads</button><button class="text-button" id="update-folder">Update thread</button><button class="text-button danger-text" id="delete-folder">${icon('trash')}Delete thread</button></div><div class="folder-heading"><h2>${escape(folder.title)}</h2><p>/${folder.board}/ &nbsp; #${folder.thread} / ${folder.files.length} files / ${bytes(folder.bytes)}</p></div>`:''}
       <div class="library-tools"><input id="saved-search" placeholder="${recent?'Search history…':root?'Search saved threads…':'Search files…'}" aria-label="Search library" value="${escape(view.query)}">
       ${root||recent?`<select id="saved-sort" aria-label="Sort library"><option value="recent">${recent?'Last watched':'Newest threads'}</option><option value="oldest">Oldest first</option><option value="board">By board</option></select><select id="library-board" aria-label="Filter saved boards"><option value="">All boards</option>${[...new Set(source.map(p=>p.board))].sort().map(b=>`<option value="${b}">/${b}/</option>`).join('')}</select>`:''}
       <button class="text-button" id="select-files">${state.selecting?'Done':selectLabel}</button>${recent?'<button class="text-button" id="clear-history">Clear history</button>':''}</div>
@@ -54,6 +54,7 @@ export function createLibrary({state,main,$,icon,escape,bytes,groupThreads,threa
     $('#select-files').onclick=()=>{rememberScroll();state.selecting=!state.selecting;state.selected.clear();renderSaved();};
     $('#all-saved-threads')?.addEventListener('click',up);
     $('#play-folder')?.addEventListener('click',()=>{rememberScroll();openSaved(folder.files);});
+    $('#update-folder')?.addEventListener('click',()=>updateThread(folder));
     $('#delete-folder')?.addEventListener('click',()=>confirmBatchDelete(folder.files.map(p=>p.key),false));
     $('#saved-search').oninput=draw;if($('#saved-sort'))$('#saved-sort').onchange=draw;if($('#library-board'))$('#library-board').onchange=draw;
     main.querySelectorAll('[data-filter]').forEach(e=>{e.classList.toggle('active',e.dataset.filter===state.watchedFilter);e.onclick=()=>{state.watchedFilter=e.dataset.filter;main.querySelectorAll('[data-filter]').forEach(b=>b.classList.toggle('active',b===e));draw();};});

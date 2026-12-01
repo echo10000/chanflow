@@ -103,20 +103,22 @@ private fun FlowUi(vm: FlowViewModel = viewModel()) {
     val panes = rememberSaveableStateHolder()
     var boards by remember { mutableStateOf(false) }
     var settings by remember { mutableStateOf(false) }
-    var post by remember { mutableStateOf<MediaPost?>(null) }
+
     var saveBatch by remember { mutableStateOf<List<MediaPost>?>(null) }
     var deletion by remember { mutableStateOf<Pair<List<MediaPost>, Boolean>?>(null) }
     val work = remember { WorkManager.getInstance(context) }
     val jobs by work.getWorkInfosByTagFlow("downloads").collectAsStateWithLifecycle(initialValue = emptyList())
-    LaunchedEffect(vm.message) {
+    LaunchedEffect(vm.message, vm.lastHidden) {
         val text = vm.message ?: return@LaunchedEffect
-        snack.showSnackbar(text)
+        val hidden = vm.lastHidden.takeIf { text == "Thread hidden." }
+        if (snack.showSnackbar(text, actionLabel = hidden?.let { "Undo" }, duration = SnackbarDuration.Short) == SnackbarResult.ActionPerformed && hidden != null) vm.restore(hidden)
+        vm.lastHidden = null
         if (vm.message == text) vm.dismissMessage()
     }
     fun save(items: List<MediaPost>) { (context as? MainActivity)?.askNotifications(); vm.save(items) }
     BackHandler(enabled = vm.feed != null) { vm.navigate(vm.tab) }
     Scaffold(containerColor = Ink, contentWindowInsets = WindowInsets(0, 0, 0, 0), snackbarHost = { SnackbarHost(snack) }, topBar = {
-        Row(Modifier.fillMaxWidth().statusBarsPadding().height(60.dp).padding(horizontal = 17.dp),
+        if (!vm.immersive) Row(Modifier.fillMaxWidth().statusBarsPadding().height(60.dp).padding(horizontal = 17.dp),
             verticalAlignment = Alignment.CenterVertically) {
             Text("chanflow", fontSize = 22.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-1).sp,
                 modifier = Modifier.clickable { vm.navigate("browse") })
@@ -139,7 +141,7 @@ private fun FlowUi(vm: FlowViewModel = viewModel()) {
             val media = vm.feed
             if (media != null) {
                 Feed(vm, media, onBack = { vm.navigate(vm.tab) }, onSave = { save(listOf(it)) },
-                    onSaveThread = { saveBatch = media }, onPost = { post = it },
+                    onSaveThread = { saveBatch = media }, onPost = { vm.discussion = DiscussionTarget(it.board, it.thread, it.post) },
                     onDelete = { deletion = listOf(it) to false }, onBoards = { boards = true })
             } else if (vm.tab == "saved") {
                 panes.SaveableStateProvider("library") { Library(vm, jobs, onDelete = { items, historyOnly -> deletion = items to historyOnly }) }
@@ -148,12 +150,7 @@ private fun FlowUi(vm: FlowViewModel = viewModel()) {
     }
     if (boards) BoardDialog(vm, onClose = { boards = false })
     if (settings) SettingsDialog(vm, onClose = { settings = false })
-    post?.let { p -> AlertDialog(onDismissRequest = { post = null }, title = { Text(p.title, fontSize = 18.sp) },
-        text = { Column(Modifier.verticalScroll(rememberScrollState())) {
-            Text("/${p.board}/  #${p.post}", fontFamily = FontFamily.Monospace, color = Gray, fontSize = 11.sp)
-            Spacer(Modifier.height(14.dp)); Text(p.caption.ifBlank { "This post has no text." }, fontSize = 13.sp)
-        } }, confirmButton = { TextButton(onClick = { save(listOf(p)); post = null }) { Text("Save to library") } },
-        dismissButton = { TextButton(onClick = { post = null }) { Text("Close") } }) }
+    vm.discussion?.let { target -> DiscussionDialog(vm, target) { vm.discussion = null } }
     saveBatch?.let { items -> AlertDialog(onDismissRequest = { saveBatch = null }, title = { Text("Save this thread?") },
         text = { Text("Save ${items.size} files (${size(items.sumOf { it.bytes })}) inside ChanFlow. Already saved files are skipped. Track or cancel the queue in Library.") },
         confirmButton = { TextButton(onClick = { save(items); saveBatch = null }) { Text("Save ${items.size} files") } },
@@ -195,7 +192,7 @@ private fun Browse(vm: FlowViewModel, onBoards: () -> Unit) {
         if (vm.loading) Loading("Opening 4chan…")
         else if (vm.error != null) Empty(vm.error!!, "Try again") { vm.chooseBoard(vm.board) }
         else {
-            val rows = vm.threads.filter { "${it.title} ${it.caption}".contains(filter, ignoreCase = true) }
+            val rows = vm.threads.filter { "${it.board}_${it.id}" !in vm.hidden && "${it.title} ${it.caption}".contains(filter, ignoreCase = true) }
             if (rows.isEmpty()) Empty("No matching threads. Try a different filter.")
             LazyVerticalStaggeredGrid(columns = StaggeredGridCells.Adaptive(158.dp), state = scroll, horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalItemSpacing = 20.dp, contentPadding = PaddingValues(bottom = 24.dp)) {
@@ -209,7 +206,10 @@ private fun Browse(vm: FlowViewModel, onBoards: () -> Unit) {
                         }
                         Text(row.title, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 16.sp,
                             modifier = Modifier.padding(top = 8.dp, bottom = 4.dp))
-                        Text("${row.replies} replies", fontSize = 10.sp, color = Gray)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            TextButton(onClick = { vm.discussion = DiscussionTarget(row.board, row.id) }) { Text("Read thread", fontSize = 11.sp) }
+                            TextButton(onClick = { vm.hide("${row.board}_${row.id}") }) { Text("Hide", fontSize = 11.sp) }
+                        }
                     }
                 }
             }
@@ -329,8 +329,15 @@ private fun Feed(vm: FlowViewModel, posts: List<MediaPost>, onBack: () -> Unit, 
             if (player.currentPosition >= 2000 && player.isPlaying) vm.watched(current, player.currentPosition, player.duration.coerceAtLeast(0))
         }
     }
+    if (vm.discussion != null) DisposableEffect(player) {
+        val resume = player.playWhenReady
+        player.pause()
+        onDispose { if (resume) player.play() }
+    }
+    BackHandler(enabled = vm.immersive) { vm.immersive = false }
+    if (vm.immersive) ImmersiveBars()
     Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().height(58.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (!vm.immersive) Row(Modifier.fillMaxWidth().height(58.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back", Modifier.size(20.dp)) }
             Column(Modifier.weight(1f)) {
                 Text(current.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 12.sp)
@@ -339,12 +346,15 @@ private fun Feed(vm: FlowViewModel, posts: List<MediaPost>, onBack: () -> Unit, 
             }
             IconButton(onClick = { switchThread(-1) }, enabled = !vm.loading, modifier = Modifier.size(30.dp)) { Icon(Icons.Outlined.ChevronLeft, "Previous thread", Modifier.size(20.dp), tint = Gray) }
             IconButton(onClick = { switchThread(1) }, enabled = !vm.loading, modifier = Modifier.size(30.dp)) { Icon(Icons.Outlined.ChevronRight, "Next thread", Modifier.size(20.dp), tint = Gray) }
+            if (current.video) IconButton(onClick = { vm.immersive = true }, modifier = Modifier.size(36.dp)) {
+                Icon(Icons.Outlined.Fullscreen, "Expand", Modifier.size(20.dp))
+            }
             IconButton(onClick = onSaveThread) { Icon(Icons.Outlined.Download, "Save whole thread", Modifier.size(20.dp), tint = Sage) }
         }
         // Reset the lazy layout as well as its pager state when the thread changes.
         // The player remains outside this key and is reused between threads.
         key(vm.feedToken) {
-        VerticalPager(state = pager, beyondViewportPageCount = 1, key = { posts[it].key }, modifier = Modifier.weight(1f).fillMaxWidth().background(Color.Black).semantics { contentDescription = "Media feed" }) { index ->
+        VerticalPager(state = pager, userScrollEnabled = !vm.immersive, beyondViewportPageCount = 1, key = { posts[it].key }, modifier = Modifier.weight(1f).fillMaxWidth().background(Color.Black).semantics { contentDescription = "Media feed" }) { index ->
             val p = posts[index]
             val isActive = index == pager.settledPage
             var imageError by remember(p.key) { mutableStateOf(false) }
@@ -359,7 +369,7 @@ private fun Feed(vm: FlowViewModel, posts: List<MediaPost>, onBack: () -> Unit, 
                 var distance = 0f
                 detectHorizontalDragGestures(onDragStart = { distance = 0f },
                     onHorizontalDrag = { change, amount -> if (isActive) { distance += amount; change.consume() } },
-                    onDragEnd = { if (isActive && !vm.loading && kotlin.math.abs(distance) > 64.dp.toPx()) switchThread(if (distance < 0) 1 else -1) })
+                    onDragEnd = { if (isActive && !vm.immersive && !vm.loading && kotlin.math.abs(distance) > 64.dp.toPx()) switchThread(if (distance < 0) 1 else -1) })
             }) {
                 if (isActive && p.video) AndroidView(factory = { PlayerView(it).apply {
                     useController = false; this.player = player
@@ -373,7 +383,12 @@ private fun Feed(vm: FlowViewModel, posts: List<MediaPost>, onBack: () -> Unit, 
                 }).size(1440, 2400).build(), contentDescription = p.filename,
                     contentScale = if (fill) ContentScale.Crop else ContentScale.Fit, modifier = Modifier.fillMaxSize(),
                     onSuccess = { imageLoaded = true }, onError = { if (imageError) thumbnailError = true; imageError = true })
-                if (isActive) {
+                if (isActive && vm.immersive) {
+                    IconButton(onClick = { vm.immersive = false }, modifier = Modifier.align(Alignment.TopEnd).safeDrawingPadding().background(Color.Black.copy(alpha = .6f), CircleShape)) {
+                        Icon(Icons.Outlined.Close, "Exit fullscreen", tint = Color.White)
+                    }
+                }
+                if (isActive && !vm.immersive) {
                     if (vm.loading) CircularProgressIndicator(Modifier.align(Alignment.Center).size(25.dp), color = Sage, strokeWidth = 1.dp)
                     if (p.video && !ready && playbackError == null || !p.video && !imageLoaded && !imageError)
                         CircularProgressIndicator(Modifier.align(Alignment.Center).size(25.dp), color = Sage, strokeWidth = 1.dp)
@@ -391,13 +406,14 @@ private fun Feed(vm: FlowViewModel, posts: List<MediaPost>, onBack: () -> Unit, 
                         Rail(if (fill) Icons.Outlined.FullscreenExit else Icons.Outlined.Fullscreen, if (fill) "Fit" else "Fill") { fill = !fill }
                         val saved = vm.saved.any { it.key == p.key }
                         Rail(if (saved) Icons.Outlined.Check else Icons.Outlined.Download, if (saved) "Saved" else "Save") { onSave(p) }
-                        Rail(Icons.Outlined.ChatBubbleOutline, "Post") { onPost(p) }
+                        Rail(Icons.Outlined.ChatBubbleOutline, "Discussion") { onPost(p) }
                         if (p.localPath.isNotBlank()) Rail(Icons.Outlined.DeleteOutline, "Delete") { onDelete(p) }
                     }
                 }
             }
         }
         }
+        if (vm.immersive) return@Column
         if (current.video) key(current.key) { VideoTimeline(player) }
         HorizontalDivider(color = Line)
         Row(Modifier.fillMaxWidth().heightIn(min = 79.dp).padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -456,6 +472,7 @@ private fun Rail(icon: ImageVector, label: String, action: () -> Unit) {
 
 @Composable
 private fun SettingsDialog(vm: FlowViewModel, onClose: () -> Unit) {
+    var showHidden by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     var checking by remember { mutableStateOf(false) }
@@ -469,6 +486,10 @@ private fun SettingsDialog(vm: FlowViewModel, onClose: () -> Unit) {
                 Switch(checked = vm.preload, onCheckedChange = vm::preloading)
             }
             Spacer(Modifier.height(18.dp))
+            TextButton(onClick = { showHidden = !showHidden }) { Text("Hidden threads (${vm.hidden.size})") }
+            if (showHidden) vm.hidden.sorted().forEach { id ->
+                TextButton(onClick = { vm.restore(id) }) { Text("Restore /${id.substringBefore('_')}/ #${id.substringAfter('_')}") }
+            }
             Text("Downloads are stored privately inside ChanFlow. Uninstalling the app removes them. Install updates over the existing app to keep your library.", fontSize = 11.sp, color = Gray, lineHeight = 17.sp)
             Spacer(Modifier.height(20.dp))
             Text("ChanFlow ${BuildConfig.VERSION_NAME}", fontSize = 12.sp)

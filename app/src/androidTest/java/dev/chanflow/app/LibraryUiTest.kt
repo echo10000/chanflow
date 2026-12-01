@@ -61,6 +61,12 @@ class LibraryUiTest {
             }
             var firstPlayer = 0
             instrumentation.runOnMainSync { firstPlayer = System.identityHashCode(findPlayer(compose.activity.window.decorView)?.player) }
+            compose.onNodeWithContentDescription("Expand").performClick()
+            compose.onNodeWithContentDescription("Back").assertDoesNotExist()
+            compose.onNodeWithContentDescription("Exit fullscreen").performClick()
+            instrumentation.runOnMainSync {
+                org.junit.Assert.assertEquals(firstPlayer, System.identityHashCode(findPlayer(compose.activity.window.decorView)?.player))
+            }
             compose.onNodeWithContentDescription("Video position", useUnmergedTree = true).assertIsDisplayed()
             compose.onNodeWithContentDescription("Media feed", useUnmergedTree = true).performTouchInput { click(center) }
             compose.waitUntil(3000) {

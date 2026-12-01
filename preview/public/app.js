@@ -34,8 +34,8 @@ function restoreScroll(){const route=routeKey(),position=scrollMemory.get(route)
 function resumeIndex(files){const wanted=threadPositions.get(threadKey(files[0]));return Math.max(0,files.findIndex(p=>key(p)===wanted));}
 let requestGeneration=0, mediaGeneration=0, blobUrl=null, toastTimer, lastMove=-Infinity, wheelDelta=0, wheelX=0, wheelTimer,viewTimer,activePost=null;
 const database = new Promise((resolve,reject)=>{
-  const req=indexedDB.open('chanflow-vault',2);
-  req.onupgradeneeded=()=>{if(!req.result.objectStoreNames.contains('media'))req.result.createObjectStore('media',{keyPath:'key'});if(!req.result.objectStoreNames.contains('history'))req.result.createObjectStore('history',{keyPath:'key'});};
+  const req=indexedDB.open('chanflow-vault',3);
+  req.onupgradeneeded=()=>{if(!req.result.objectStoreNames.contains('excluded'))req.result.createObjectStore('excluded');if(!req.result.objectStoreNames.contains('media'))req.result.createObjectStore('media',{keyPath:'key'});if(!req.result.objectStoreNames.contains('history'))req.result.createObjectStore('history',{keyPath:'key'});};
   req.onsuccess=()=>resolve(req.result); req.onerror=()=>reject(req.error);
 });
 async function stored(operation, value, table='media') {
@@ -54,7 +54,7 @@ async function recordWatch(post,position=0,duration=0){
   const old=state.history.findIndex(p=>p.key===row.key);if(old>=0)state.history.splice(old,1);state.history.unshift(row);
   const removed=state.history.splice(200);try{await stored('put',row,'history');for(const p of removed)await stored('delete',p.key,'history');}catch{}
 }
-async function deleteSavedKeys(keys){const db=await database;return new Promise((resolve,reject)=>{const tx=db.transaction('media','readwrite');const s=tx.objectStore('media');keys.forEach(k=>s.delete(k));tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);});}
+async function deleteSavedKeys(keys){const db=await database;return new Promise((resolve,reject)=>{const tx=db.transaction(['media','excluded'],'readwrite');for(const k of keys){tx.objectStore('media').delete(k);tx.objectStore('excluded').put(k,k)};tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);});}
 function toast(text){$('#toast').textContent=text;$('#toast').classList.add('visible');clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('#toast').classList.remove('visible'),3500);}
 function svgAll(){document.querySelectorAll('[data-icon]').forEach(e=>e.innerHTML=icon(e.dataset.icon));}
 function dialog(html){$('#dialog-content').innerHTML=html;$('#dialog').showModal();}
@@ -81,27 +81,31 @@ function sidebar(){
   document.querySelectorAll('.nav-item').forEach(e=>e.classList.toggle('active',e.dataset.tab===state.tab));
 }
 function clearMedia(){clearTimeout(viewTimer);mediaGeneration++;if(activePost)threadPositions.set(threadKey(activePost),key(activePost));main.querySelectorAll('video').forEach(v=>{if(v.currentTime>=2&&activePost)recordWatch(activePost,v.currentTime,Number.isFinite(v.duration)?v.duration:0);v.pause();v.removeAttribute('src');v.load();});activePost=null;if(blobUrl){URL.revokeObjectURL(blobUrl);blobUrl=null;}}
-function navigate(tab,remember=true){if(remember)rememberScroll();requestGeneration++;clearMedia();clearTileUrls();preloader.cancel();state.feed=null;state.threadLoading=false;state.tab=tab;app.classList.remove('feed-mode');sidebar();if(tab==='saved')renderSaved();else renderBrowse();}
+function navigate(tab,remember=true){exitClean();if(remember)rememberScroll();requestGeneration++;clearMedia();clearTileUrls();preloader.cancel();state.feed=null;state.threadLoading=false;state.tab=tab;app.classList.remove('feed-mode');sidebar();if(tab==='saved')renderSaved();else renderBrowse();}
 async function chooseBoard(id,refresh=false){rememberScroll();state.board=id;localStorage.setItem('board',id);const cached=boardSnapshots.get(id);state.threads=cached&&!refresh?cached.threads:[];state.limit=cached?.limit||24;state.loading=!cached||refresh;navigate('browse',false);if(cached&&!refresh)return;const generation=++requestGeneration;
   try{const pages=await api(`${id}/catalog.json`);if(generation!==requestGeneration)return;state.threads=pages.flatMap(p=>p.threads);state.loading=false;renderBrowse();}
   catch(e){if(generation!==requestGeneration)return;state.loading=false;renderBrowse(e.message);}
 }
 function renderBrowse(error=''){
+  const catalog=state.threads.filter(t=>!hiddenThreads.has(state.board+'_'+t.no));
   const b=state.boards.find(b=>b.board===state.board);
-  main.innerHTML=`<header class="page-top"><div><h1>${escape(b?.title||`/${state.board}/`)}</h1><p>/${escape(state.board)}/ &nbsp; ${state.threads.length?`${state.threads.length} active threads`:''}</p></div><button class="text-button" id="refresh-board">${icon('refresh')}Refresh</button></header>
+  main.innerHTML=`<header class="page-top"><div><h1>${escape(b?.title||`/${state.board}/`)}</h1><p>/${escape(state.board)}/ &nbsp; ${state.threads.length?`${state.threads.length} active threads`:''}</p></div><button class="text-button" id="hidden-threads">Hidden threads</button><button class="text-button" id="refresh-board">${icon('refresh')}Refresh</button></header>
     <div class="board-row">${shortBoards().map(b=>`<button class="board-chip ${b.board===state.board?'selected':''}" data-board="${b.board}"><strong>/${b.board}/</strong></button>`).join('')}<button class="board-chip" id="more-boards">${icon('plus')}</button></div>
     <div class="section-heading"><h2>Latest threads</h2>${b?.ws_board?'<span class="safe">SFW</span>':''}<input class="thread-search" id="thread-search" placeholder="Filter threads…" aria-label="Filter threads"></div>
-    ${error?`<div class="error-message">${escape(error)} <button class="text-button" id="retry-board">Try again</button></div>`:state.loading?'<div class="loading-state"><span class="spinner"></span>Loading threads…</div>':!state.threads.length?'<div class="empty-state"><h2>No threads to show</h2><p>Choose another board or refresh to try again.</p></div>':`<div class="thread-grid">${state.threads.slice(0,state.limit).map(t=>{
+    ${error?`<div class="error-message">${escape(error)} <button class="text-button" id="retry-board">Try again</button></div>`:state.loading?'<div class="loading-state"><span class="spinner"></span>Loading threads…</div>':!catalog.length?'<div class="empty-state"><h2>No threads to show</h2><p>Choose another board or refresh to try again.</p></div>':`<div class="thread-grid">${catalog.slice(0,state.limit).map(t=>{
       const title=plain(t.sub)||plain(t.com).split('\n')[0].slice(0,100)||`Thread #${t.no}`;
       const ratio=Math.min(2.1,Math.max(.65,(t.w||t.tn_w||240)/(t.h||t.tn_h||180)));
-      return `<button class="thread-card" data-thread="${t.no}"><div class="thread-cover" style="--ratio:${ratio}">${t.tim?`<img src="/media/${state.board}/${t.tim}s.jpg" alt="" loading="lazy" decoding="async">`:''}${t.ext==='.webm'?'<span class="file-type">VIDEO</span>':''}<span class="media-count">${icon('image')}${(t.images||0)+(t.tim?1:0)}</span></div><h3>${escape(title)}</h3><div class="thread-meta">${icon('chat')} ${t.replies||0}<span class="post-number">#${t.no}</span></div></button>`;
-    }).join('')}</div>${state.limit<state.threads.length?'<button id="load-more" class="load-more">Show more threads</button>':''}`}`;
+      return `<article class="catalog-item"><button class="thread-card" data-thread="${t.no}"><div class="thread-cover" style="--ratio:${ratio}">${t.tim?`<img src="/media/${state.board}/${t.tim}s.jpg" alt="" loading="lazy" decoding="async">`:''}${t.ext==='.webm'?'<span class="file-type">VIDEO</span>':''}<span class="media-count">${icon('image')}${(t.images||0)+(t.tim?1:0)}</span></div><h3>${escape(title)}</h3><div class="thread-meta">${icon('chat')} ${t.replies||0}<span class="post-number">#${t.no}</span></div></button><div class="catalog-actions"><button data-read="${t.no}">Read thread</button><button data-hide="${t.no}">Hide</button></div></article>`;
+    }).join('')}</div>${state.limit<catalog.length?'<button id="load-more" class="load-more">Show more threads</button>':''}`}`;
   main.querySelectorAll('[data-board]').forEach(e=>e.onclick=()=>chooseBoard(e.dataset.board));
   $('#more-boards').setAttribute('aria-label','Find a board');$('#more-boards').onclick=showBoards;
+  $('#hidden-threads').onclick=showHidden;
+  main.querySelectorAll('[data-read]').forEach(button=>button.onclick=()=>discussion(state.board, Number(button.dataset.read)));
+  main.querySelectorAll('[data-hide]').forEach(button=>button.onclick=()=>hideThread(Number(button.dataset.hide)));
   $('#refresh-board').onclick=()=>chooseBoard(state.board,true);$('#retry-board')?.addEventListener('click',()=>chooseBoard(state.board,true));
   $('#load-more')?.addEventListener('click',()=>{rememberScroll();state.limit+=24;const view=boardSnapshots.get(state.board);if(view)view.limit=state.limit;renderBrowse();});
   main.querySelectorAll('[data-thread]').forEach(e=>e.onclick=()=>openThread(Number(e.dataset.thread)));
-  $('#thread-search').oninput=e=>{const q=e.target.value.toLowerCase();main.querySelectorAll('.thread-card').forEach(card=>card.hidden=!card.textContent.toLowerCase().includes(q));};
+  $('#thread-search').oninput=e=>{const q=e.target.value.toLowerCase();main.querySelectorAll('.thread-card').forEach(card=>card.parentElement.hidden=!card.textContent.toLowerCase().includes(q));};
   $('#thread-search').value=boardSnapshots.get(state.board)?.filter||'';$('#thread-search').oninput({target:$('#thread-search')});
   sidebar();restoreScroll();
 }
@@ -119,12 +123,16 @@ async function openThread(id,transition=false){
   else $('#feed-stage').insertAdjacentHTML('beforeend','<div class="feed-loading" id="thread-loading"><span class="spinner"></span>Opening thread…</div>');
   try{
     const {posts}=await api(`${board}/thread/${id}.json`);if(generation!==requestGeneration)return;
-    const title=plain(posts[0].sub)||plain(posts[0].com).slice(0,100)||`Thread #${id}`;
-    const media=posts.filter(p=>p.tim&&!p.filedeleted&&['.jpg','.jpeg','.png','.gif','.webm','.mp4'].includes(p.ext)).map(p=>({...p,board:state.board,thread:id,title,caption:plain(p.com),filename:plain(p.filename)||String(p.no)}));
+    const {title,media}=threadMedia(posts,board,id);
     if(!media.length){toast('This thread has no supported media.');if(transition)renderFeed();else renderBrowse();return;}
-    state.feed={media,title,offline:false};state.index=resumeIndex(media);lastMove=-Infinity;state.threadLoading=false;renderFeed();
+    state.feed={media,title,posts,offline:false};state.index=resumeIndex(media);lastMove=-Infinity;state.threadLoading=false;renderFeed();
   }catch(e){if(generation!==requestGeneration)return;if(transition){toast(e.message);renderFeed();}else renderBrowse(e.message);}
   finally{if(generation===requestGeneration){state.threadLoading=false;$('#thread-loading')?.remove();}}
+}
+function threadMedia(posts,board,id){
+    const title=plain(posts[0].sub)||plain(posts[0].com).slice(0,100)||`Thread #${id}`;
+    const media=posts.filter(p=>p.tim&&!p.filedeleted&&['.jpg','.jpeg','.png','.gif','.webm','.mp4'].includes(p.ext)).map(p=>({...p,board,thread:id,title,caption:plain(p.com),filename:plain(p.filename)||String(p.no)}));
+    return {title,media};
 }
 function rail(action,name,label,extra=''){return `<button class="rail-action ${extra}" data-action="${action}" aria-label="${label}"><span class="circle">${icon(name)}</span><span>${label}</span></button>`;}
 function renderFeed(){
@@ -132,14 +140,15 @@ function renderFeed(){
   clearMedia();const serial=mediaGeneration;const post=state.feed.media[state.index];activePost=post;const video=['.webm','.mp4'].includes(post.ext);const saved=state.saved.some(s=>s.key===key(post));
   app.classList.add('feed-mode');main.innerHTML=`<section class="feed-shell"><header class="feed-header"><button class="icon-button" id="back-feed" aria-label="Back">${icon('arrow')}</button><div><h2>${escape(state.feed.title)}</h2><p>${post.blob?'Saved on this device':`/${post.board}/ · Thread #${post.thread}`}</p></div><button class="text-button thread-menu" id="thread-actions" aria-label="More options">${icon('more')}</button></header><div class="feed-stage ${state.fill?'fill':''}" id="feed-stage" tabindex="0" aria-label="Media feed. Swipe or use arrow keys to navigate.">
     ${video?`<video id="feed-video" playsinline loop ${state.muted?'muted':''} preload="auto" controlslist="nodownload" aria-label="${escape(post.filename)}"></video>`:'<img id="feed-image" alt="'+escape(post.filename)+'">'}<div class="feed-loading" id="media-loading"><span class="spinner"></span>Loading ${video?'video':'image'}…</div>
-    <div class="feed-rail">${video?rail('volume',state.muted?'mute':'volume',state.muted?'Unmute':'Mute'):''}${rail('fit','expand',state.fill?'Fit':'Fill')}${rail('save',saved?'check':'download',saved?'Saved':'Save',saved?'saved':'')}${rail('post','chat','Post')}${post.blob?rail('delete','trash','Delete'):''}</div></div>
+    <button id="exit-clean" aria-label="Exit fullscreen">×</button><div class="feed-rail">${video?rail("expand","expand","Expand"):""}${video?rail('volume',state.muted?'mute':'volume',state.muted?'Unmute':'Mute'):''}${rail('fit','expand',state.fill?'Fit':'Fill')}${rail('save',saved?'check':'download',saved?'Saved':'Save',saved?'saved':'')}${rail('post','chat','Discussion')}${post.blob?rail('delete','trash','Delete'):''}</div></div>
     <footer class="feed-caption"><div class="caption-text"><h3>${escape(post.filename)}${escape(post.ext)}</h3><p>${escape(post.caption||`${post.width||post.w||'?'} × ${post.height||post.h||'?'} · ${bytes(post.fsize||post.blob?.size||0)}`)}</p><span class="next-status" id="next-status"></span></div><div class="feed-position"><button id="prev-media" class="icon-button" aria-label="Previous media">${icon('up')}</button><span class="position-label">${state.index+1} / ${state.feed.media.length}</span><button id="next-media" class="icon-button" aria-label="Next media">${icon('down')}</button></div></footer><div class="feed-hint">Scroll or press ↑ ↓ to browse${video?' · Click video to pause':''}</div></section>`;
   $('#back-feed').onclick=()=>navigate(state.tab);$('#prev-media').onclick=()=>move(-1);$('#next-media').onclick=()=>move(1);$('#thread-actions').onclick=threadActions;
   main.querySelector('.feed-header').insertAdjacentHTML('afterend','<div class="thread-navigation"><button class="text-button" id="prev-thread" aria-label="Previous thread">← Thread</button><span>↑↓ files / ←→ threads</span><button class="text-button" id="next-thread" aria-label="Next thread">Thread →</button></div>');
   $('#prev-thread').onclick=()=>switchThread(-1);$('#next-thread').onclick=()=>switchThread(1);
   const boardLink=main.querySelector('.feed-header p');boardLink.textContent=`/${post.board}/ / ${post.blob?'Saved on this device':'Thread #'+post.thread}`;boardLink.setAttribute('role','button');boardLink.tabIndex=0;boardLink.setAttribute('aria-label','Choose board');boardLink.onclick=showBoards;boardLink.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();showBoards();}};
   if(!state.feed.offline&&!state.feed.history){const batch=document.createElement('button');batch.className='text-button batch-save';batch.setAttribute('aria-label','Save whole thread');batch.title='Save whole thread';batch.innerHTML=icon('download')+'<span>Save thread</span>';batch.onclick=threadActions;$('#thread-actions').before(batch);}
-  main.querySelectorAll('[data-action]').forEach(e=>e.onclick=event=>{event.stopPropagation();const action=e.dataset.action;if(action==='save')savePosts([post]);if(action==='volume'){state.muted=!state.muted;const v=$('#feed-video');if(v)v.muted=state.muted;e.innerHTML=`<span class="circle">${icon(state.muted?'mute':'volume')}</span><span>${state.muted?'Unmute':'Mute'}</span>`;e.setAttribute('aria-label',state.muted?'Unmute':'Mute');}if(action==='fit'){state.fill=!state.fill;$('#feed-stage').classList.toggle('fill',state.fill);e.querySelector('span:last-child').textContent=state.fill?'Fit':'Fill';e.setAttribute('aria-label',state.fill?'Fit':'Fill');}if(action==='post')showPost(post);if(action==='delete')askDelete(post);});
+  main.querySelectorAll('[data-action]').forEach(e=>e.onclick=event=>{event.stopPropagation();const action=e.dataset.action;if(action==='save')savePosts([post]);if(action==='volume'){state.muted=!state.muted;const v=$('#feed-video');if(v)v.muted=state.muted;e.innerHTML=`<span class="circle">${icon(state.muted?'mute':'volume')}</span><span>${state.muted?'Unmute':'Mute'}</span>`;e.setAttribute('aria-label',state.muted?'Unmute':'Mute');}if(action==='fit'){state.fill=!state.fill;$('#feed-stage').classList.toggle('fill',state.fill);e.querySelector('span:last-child').textContent=state.fill?'Fit':'Fill';e.setAttribute('aria-label',state.fill?'Fit':'Fill');}if(action==='post')discussion(post.board,post.thread,post.no,state.feed.posts);if(action==='expand')enterClean();if(action==='delete')askDelete(post);});
+  $('#exit-clean').onclick=exitClean;
   const stage=$('#feed-stage');stage.onwheel=e=>{if(e.target.closest('.feed-rail'))return;e.preventDefault();clearTimeout(wheelTimer);wheelTimer=setTimeout(()=>{wheelDelta=0;wheelX=0;},120);if(Math.abs(e.deltaX)>Math.abs(e.deltaY)*1.3){wheelX+=e.deltaX;if(Math.abs(wheelX)>65){switchThread(wheelX>0?1:-1);wheelX=0;}}else{wheelDelta+=e.deltaY;if(Math.abs(wheelDelta)>45){move(wheelDelta>0?1:-1);wheelDelta=0;}}};
   let start=null;stage.ontouchstart=e=>{if(!e.target.closest('button'))start={x:e.touches[0].clientX,y:e.touches[0].clientY};};stage.ontouchend=e=>{if(!start)return;const dy=e.changedTouches[0].clientY-start.y,dx=e.changedTouches[0].clientX-start.x;start=null;if(Math.abs(dy)>55&&Math.abs(dy)>Math.abs(dx)*1.3)move(dy<0?1:-1);else if(Math.abs(dx)>65&&Math.abs(dx)>Math.abs(dy)*1.3)switchThread(dx<0?1:-1);};
   const buffered=post.blob||preloader.get(mediaUrl(post));
@@ -150,21 +159,142 @@ function renderFeed(){
   else{const img=$('#feed-image');img.onload=()=>{ready();viewTimer=setTimeout(()=>{if(serial===mediaGeneration&&!document.hidden)recordWatch(post);},2000);};img.onerror=fail;img.src=source;}
   if(!post.blob){const next=state.feed.media[state.index+1];preloader.next(next&&!next.blob?mediaUrl(next):null,next?.fsize||0,()=>{if(serial===mediaGeneration&&$('#next-status'))$('#next-status').textContent='Next ready';});}
 }
-function move(delta){if(!state.feed||$('#dialog').open)return;const now=performance.now();if(now-lastMove<240)return;const index=state.index+delta;if(index<0||index>=state.feed.media.length){toast(index<0?'First item in this feed.':'You’ve reached the end of this thread.');return;}lastMove=now;state.index=index;renderFeed();}
+function move(delta){if(!state.feed||document.body.classList.contains('clean-video')||$('#dialog').open)return;const now=performance.now();if(now-lastMove<240)return;const index=state.index+delta;if(index<0||index>=state.feed.media.length){toast(index<0?'First item in this feed.':'You’ve reached the end of this thread.');return;}lastMove=now;state.index=index;renderFeed();}
 async function switchThread(direction){
-  if(!state.feed||state.threadLoading||$('#dialog').open||performance.now()-lastThreadMove<400)return;
+  if(!state.feed||document.body.classList.contains('clean-video')||state.threadLoading||$('#dialog').open||performance.now()-lastThreadMove<400)return;
   const post=state.feed.media[state.index];let candidates,next;
   if(state.feed.offline||state.feed.history){const available=groupThreads(state.feed.history?state.history:state.saved);candidates=(state.feed.threadOrder||available.map(g=>g.key)).map(id=>available.find(g=>g.key===id)).filter(g=>g&&g.board===post.board);const at=candidates.findIndex(g=>g.thread===post.thread);next=at>=0?candidates[at+direction]:null;}
-  else{candidates=state.threads.filter(t=>t.tim||t.images>0);const at=candidates.findIndex(t=>t.no===post.thread);next=at>=0?candidates[at+direction]:null;}
+  else{candidates=state.threads.filter(t=>(t.tim||t.images>0)&&!hiddenThreads.has(post.board+'_'+t.no));const at=candidates.findIndex(t=>t.no===post.thread);next=at>=0?candidates[at+direction]:null;}
   if(!next){toast(`${direction>0?'Last':'First'} thread on /${post.board}/.`);return;}
   lastThreadMove=performance.now();
   if(state.feed.history)openHistory(next.files,resumeIndex(next.files));
   else if(state.feed.offline)openSaved(next.files,resumeIndex(next.files));
   else await openThread(next.no,true);
 }
-document.addEventListener('keydown',e=>{if(e.altKey||e.metaKey||e.ctrlKey||$('#dialog').open||['INPUT','TEXTAREA','SELECT'].includes(document.activeElement.tagName))return;if(e.key==='/'){e.preventDefault();showBoards();return;}if(!state.feed)return;if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();move(e.key==='ArrowDown'?1:-1);}if((e.key==='ArrowLeft'||e.key==='ArrowRight')&&!e.repeat){e.preventDefault();switchThread(e.key==='ArrowRight'?1:-1);}if(e.key===' '&&$('#feed-video')){e.preventDefault();$('#feed-video').click();}if(e.key==='Escape')navigate(state.tab);});
+document.addEventListener('keydown',e=>{if(document.body.classList.contains('clean-video')){if(e.key==='Escape')exitClean();return;}if(e.altKey||e.metaKey||e.ctrlKey||$('#dialog').open||['INPUT','TEXTAREA','SELECT'].includes(document.activeElement.tagName))return;if(e.key==='/'){e.preventDefault();showBoards();return;}if(!state.feed)return;if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();move(e.key==='ArrowDown'?1:-1);}if((e.key==='ArrowLeft'||e.key==='ArrowRight')&&!e.repeat){e.preventDefault();switchThread(e.key==='ArrowRight'?1:-1);}if(e.key===' '&&$('#feed-video')){e.preventDefault();$('#feed-video').click();}if(e.key==='Escape')navigate(state.tab);});
 document.addEventListener('visibilitychange',()=>{const video=$('#feed-video');if(!video)return;if(document.hidden)video.pause();else video.play().catch(()=>{});});
-function showPost(post){dialog(`<h2>${escape(post.title)}</h2><p>/${escape(post.board)}/ · Post #${post.no}</p><p>${escape(post.caption||'This post has no text.')}</p><p>${escape(post.filename)}${escape(post.ext)} · ${bytes(post.fsize||post.blob?.size||0)}</p><div class="dialog-actions"><button class="primary" id="post-save">Save to library</button></div>`);$('#post-save').onclick=()=>{savePosts([post]);$('#dialog').close();};}
+const hiddenThreads = new Set(JSON.parse(localStorage.getItem('hiddenThreads') || '[]'));
+function persistHidden() {
+  localStorage.setItem('hiddenThreads', JSON.stringify([...hiddenThreads]));
+  renderBrowse();
+}
+function hideThread(id) {
+  rememberScroll();
+  const identity = state.board + '_' + id;
+  hiddenThreads.add(identity);
+  persistHidden();
+  toast('Thread hidden. ');
+  const undo = document.createElement('button');
+  undo.textContent = 'Undo';
+  undo.onclick = () => { hiddenThreads.delete(identity); persistHidden(); toast('Thread restored.'); };
+  $('#toast').append(undo);
+}
+function showHidden() {
+  dialog('<h2>Hidden threads</h2><div id="hidden-list"></div>');
+  const list = $('#hidden-list');
+  if (!hiddenThreads.size) list.textContent = 'No hidden threads.';
+  for (const id of hiddenThreads) {
+    const button = document.createElement('button');
+    button.className = 'secondary';
+    button.textContent = 'Restore /' + id.replace('_','/ #');
+    button.onclick = () => { hiddenThreads.delete(id); persistHidden(); showHidden(); };
+    list.append(button);
+  }
+}
+function enterClean() {
+  document.body.classList.add('clean-video');
+  $('#exit-clean').focus({preventScroll:true});
+  $('#feed-stage').requestFullscreen?.().catch(()=>{});
+}
+function exitClean() {
+  if (!document.body.classList.contains('clean-video')) return;
+  document.body.classList.remove('clean-video');
+  if (document.fullscreenElement) document.exitFullscreen().catch(()=>{});
+  document.querySelector('[data-action=expand]')?.focus({preventScroll:true});
+}
+document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement) exitClean(); });
+
+async function updateThread(folder) {
+  dialog('<h2>Update saved thread</h2><div id="thread-update">Checking thread…</div>');
+  const panel = $('#thread-update');
+  try {
+    const {posts} = await api(folder.board+'/thread/'+folder.thread+'.json');
+    const {media} = threadMedia(posts,folder.board,folder.thread);
+    const excluded = new Set(await stored('getAll',null,'excluded'));
+    const saved = new Set(state.saved.map(key));
+    const missing = media.filter(post=>!saved.has(key(post)));
+    const fresh = missing.filter(post=>!excluded.has(key(post)));
+    if (!panel.isConnected || !$('#dialog').open) return;
+    const liveKeys = new Set(media.map(key));
+    const unavailable = folder.files.filter(p=>!liveKeys.has(key(p))).length;
+    panel.innerHTML = '<p>'+folder.files.length+' saved · '+fresh.length+' new · '+unavailable+' unavailable online</p>';
+    const restore = document.createElement('input');
+    restore.type = 'checkbox';
+    if (missing.length > fresh.length) {
+      const label = document.createElement('label');
+      label.append(restore,' Restore previously deleted files');
+      panel.append(label);
+    }
+    const save = document.createElement('button');
+    save.className='primary';
+    const selected = () => restore.checked ? missing : fresh;
+    const draw = () => {
+      save.disabled = !selected().length;
+      const n = selected().length;
+      save.textContent = n ? 'Download '+n+(n===1?' file':' files') : 'Up to date';
+    };
+    restore.onchange=draw;
+    save.onclick=()=>{savePosts(selected());$('#dialog').close();};
+    draw(); panel.append(save);
+  } catch (error) { panel.textContent=error.message; }
+}
+async function discussion(board,thread,focus=null,loaded=null) {
+  const video = $('#feed-video');
+  if (video && !video.paused) {
+    video.pause();
+    $('#dialog').addEventListener('close', () => {
+      if (video.isConnected && !document.hidden) video.play().catch(()=>{});
+    }, {once:true});
+  }
+  dialog('<h2>Discussion</h2><div id="discussion">Loading posts…</div>');
+  const panel=$('#discussion');
+  try {
+    const posts=loaded || (await api(board+'/thread/'+thread+'.json')).posts;
+    if (!panel.isConnected || !$('#dialog').open) return;
+    const rows=posts.map(p=>{
+      const html=new DOMParser().parseFromString(p.com||'', 'text/html');
+      for (const br of html.querySelectorAll('br')) br.replaceWith('\n');
+      const quotes=[...html.querySelectorAll('a[href]')].map(a=>/^#p(\d+)$/.exec(a.getAttribute('href'))).filter(Boolean).map(m=>Number(m[1]));
+      return {id:p.no,name:plain(p.name)||'Anonymous',body:html.body.textContent,quotes:[...new Set(quotes)]};
+    });
+    const ids=new Set(rows.map(row=>row.id));
+    function draw(full,jump=null) {
+      const visible=full?rows:rows.filter(row=>row.id===focus||row.quotes.includes(focus));
+      panel.innerHTML='<nav class="discussion-tabs">'+(focus?'<button id="replies-tab">Replies to post</button>':'')+'<button id="full-tab">Full thread</button><button id="refresh-posts">Refresh</button></nav><div class="discussion-list"></div>';
+      const list=panel.querySelector('.discussion-list');
+      for(const row of visible) {
+        const article=document.createElement('article');
+        article.id='discussion-'+row.id;
+        article.innerHTML='<small>'+escape(row.name)+' · #'+Number(row.id)+'</small><p>'+escape(row.body)+'</p>';
+        for(const quote of row.quotes) {
+          const link=document.createElement('button');
+          link.textContent='>>'+quote;
+          link.disabled=!ids.has(quote);
+          link.onclick=()=>draw(true,quote);
+          article.append(link);
+        }
+        list.append(article);
+      }
+      if (!full && !visible.some(row=>row.id!==focus)) list.append('No replies quote this post.');
+      if (focus) { $('#replies-tab').onclick=()=>draw(false); $('#replies-tab').setAttribute('aria-pressed',String(!full)); }
+      $('#full-tab').onclick=()=>draw(true);
+      $('#full-tab').setAttribute('aria-pressed',String(full));
+      $('#refresh-posts').onclick=()=>discussion(board,thread,focus);
+      if(jump) $('#discussion-'+jump)?.scrollIntoView({block:'nearest'});
+    }
+    draw(!focus);
+  } catch(error) { panel.textContent=error.message; }
+}
 function threadActions(){const offline=state.feed.offline,history=state.feed.history;dialog(`<h2>${offline?'Offline library':history?'Recently watched':'Save this thread'}</h2><p>${offline?'These files play directly from this browser’s storage.':history?'History stores the media you opened and your playback positions. Files marked Offline are saved on this device.':`Save all ${state.feed.media.length} attachments (${bytes(state.feed.media.reduce((n,p)=>n+(p.fsize||0),0))}) inside ChanFlow. Already saved files are skipped. Cancel the queue in Library.`}</p><div class="dialog-actions">${offline||history?'':`<button class="primary" id="save-thread">Save all ${state.feed.media.length} files</button>`}<button class="secondary" id="close-options">Close</button></div>`);$('#close-options').onclick=()=>$('#dialog').close();$('#save-thread')?.addEventListener('click',()=>{savePosts(state.feed.media);$('#dialog').close();});}
 function savePosts(posts){const existing=new Set([...state.saved.map(p=>p.key),...state.queue.map(key),...(state.job?[key(state.job.post)]:[])]);const pending=posts.filter(p=>!existing.has(key(p)));state.queue.push(...pending);if(!pending.length){toast('Already saved or queued.');return;}toast(`${pending.length===1?'File':pending.length+' files'} added to your save queue.`);navigator.storage?.persist?.().catch(()=>{});runQueue();}
 async function runQueue(){if(state.job||!state.queue.length)return;const post=state.queue.shift();const controller=new AbortController();state.job={post,controller,received:0,total:post.fsize||0};updateDownloadBanner();
@@ -186,12 +316,12 @@ function updateDownloadBanner(){let banner=$('#download-banner');if(state.tab!==
 let tileUrls=[];
 function clearTileUrls(){tileUrls.forEach(URL.revokeObjectURL);tileUrls=[];}
 function libraryThumbnail(p){const saved=state.saved.find(s=>s.key===p.key);const preview=saved?.thumb||(!['.webm','.mp4'].includes(p.ext)?saved?.blob:null);if(!preview)return thumbnail(p);const url=URL.createObjectURL(preview);tileUrls.push(url);return url;}
-const renderSaved=createLibrary({state,main,$,icon,escape,bytes,groupThreads,threadKey,imageSource:libraryThumbnail,clearTileUrls,rememberScroll,restoreScroll,navigate,openSaved,openHistory,confirmBatchDelete,savePosts,updateDownloadBanner,sidebar,relativeTime,toast});
+const renderSaved=createLibrary({updateThread,state,main,$,icon,escape,bytes,groupThreads,threadKey,imageSource:libraryThumbnail,clearTileUrls,rememberScroll,restoreScroll,navigate,openSaved,openHistory,confirmBatchDelete,savePosts,updateDownloadBanner,sidebar,relativeTime,toast});
 function relativeTime(at){const minutes=Math.floor((Date.now()-at)/60000);if(minutes<1)return'Just now';if(minutes<60)return`${minutes}m ago`;if(minutes<1440)return`${Math.floor(minutes/60)}h ago`;return new Date(at).toLocaleDateString();}
 function openHistory(files,index=resumeIndex(files)){rememberScroll();clearMedia();const chosen=files[index];const scoped=state.history.filter(p=>threadKey(p)===threadKey(chosen)).sort((a,b)=>a.no-b.no);const order=state.feed?.history&&state.feed.media[0].board===chosen.board?state.feed.threadOrder:groupThreads(state.history).filter(g=>g.board===chosen.board).map(g=>g.key);state.feed={media:scoped.map(p=>state.saved.find(s=>s.key===p.key)||p),title:chosen.title,offline:false,history:true,threadOrder:order};state.index=Math.max(0,scoped.findIndex(p=>key(p)===key(chosen)));lastMove=-Infinity;renderFeed();}
 function confirmBatchDelete(keys,historyOnly=false){if(!keys.length){toast('There is nothing to remove.');return;}const total=state.saved.filter(p=>keys.includes(p.key)).reduce((n,p)=>n+p.blob.size,0);dialog(`<h2>${historyOnly?'Remove from history?':`Delete ${keys.length} saved file${keys.length===1?'':'s'}?`}</h2><p>${historyOnly?'Playback history and resume positions will be removed. Downloaded files stay in your library.':`${bytes(total)} will be removed from this device’s library. This cannot be undone.`}</p><div class="dialog-actions"><button class="secondary" id="cancel-batch">Cancel</button><button class="secondary danger" id="confirm-batch">${historyOnly?'Remove history':`Delete ${keys.length} files`}</button></div>`);$('#cancel-batch').onclick=()=>$('#dialog').close();$('#confirm-batch').onclick=async()=>{try{if(historyOnly){for(const k of keys)await stored('delete',k,'history');await refreshHistory();}else{await deleteSavedKeys(keys);await refreshSaved();}state.selected.clear();state.selecting=false;$('#dialog').close();renderSaved();toast(historyOnly?'History removed.':'Selected files deleted.');}catch{toast('Could not remove these items. Try again.');}};}
 function openSaved(files,index=resumeIndex(files)){if(!files.length)return;rememberScroll();clearMedia();requestGeneration++;const chosen=files[index];const scoped=state.saved.filter(p=>threadKey(p)===threadKey(chosen)).sort((a,b)=>a.no-b.no);const order=state.feed?.offline&&state.feed.media[0].board===chosen.board?state.feed.threadOrder:groupThreads(state.saved).filter(g=>g.board===chosen.board).map(g=>g.key);state.libraryThread=threadKey(chosen);state.feed={media:scoped,title:chosen.title,offline:true,threadOrder:order};state.index=Math.max(0,scoped.findIndex(p=>key(p)===key(chosen)));lastMove=-Infinity;renderFeed();}
-function askDelete(post){dialog(`<h2>Delete this saved file?</h2><p>${escape(post.filename)}${escape(post.ext)} will be removed from this device’s library.</p><div class="dialog-actions"><button class="secondary" id="keep-file">Keep file</button><button class="secondary danger" id="delete-file">Delete file</button></div>`);$('#keep-file').onclick=()=>$('#dialog').close();$('#delete-file').onclick=async()=>{try{await stored('delete',key(post));await refreshSaved();state.feed.media=state.feed.media.filter(p=>key(p)!==key(post));$('#dialog').close();if(!state.feed.media.length)navigate('saved');else{state.index=Math.min(state.index,state.feed.media.length-1);renderFeed();}toast('File deleted.');}catch(e){toast('Could not delete this file. Try again.');}};}
+function askDelete(post){dialog(`<h2>Delete this saved file?</h2><p>${escape(post.filename)}${escape(post.ext)} will be removed from this device’s library.</p><div class="dialog-actions"><button class="secondary" id="keep-file">Keep file</button><button class="secondary danger" id="delete-file">Delete file</button></div>`);$('#keep-file').onclick=()=>$('#dialog').close();$('#delete-file').onclick=async()=>{try{await deleteSavedKeys([key(post)]);await refreshSaved();state.feed.media=state.feed.media.filter(p=>key(p)!==key(post));$('#dialog').close();if(!state.feed.media.length)navigate('saved');else{state.index=Math.min(state.index,state.feed.media.length-1);renderFeed();}toast('File deleted.');}catch(e){toast('Could not delete this file. Try again.');}};}
 
 svgAll();
 refreshSaved().catch(()=>toast('Browser storage is unavailable. Saving may not work in private browsing.'));

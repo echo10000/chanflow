@@ -26,6 +26,22 @@ class FlowViewModel(application: Application) : AndroidViewModel(application) {
     var loading by mutableStateOf(false); private set
     var error by mutableStateOf<String?>(null); private set
     var message by mutableStateOf<String?>(null); private set
+    var hidden by mutableStateOf(preferences.getStringSet("hiddenThreads", emptySet()).orEmpty().toSet())
+        private set
+    var lastHidden by mutableStateOf<String?>(null)
+    var immersive by mutableStateOf(false)
+    var discussion by mutableStateOf<DiscussionTarget?>(null)
+    fun hide(id: String) {
+        hidden = hidden + id
+        preferences.edit().putStringSet("hiddenThreads", hidden).apply()
+        lastHidden = id
+        notify("Thread hidden.")
+    }
+    fun restore(id: String) {
+        hidden = hidden - id
+        preferences.edit().putStringSet("hiddenThreads", hidden).apply()
+    }
+    fun excluded() = preferences.getStringSet("excludedPosts", emptySet()).orEmpty().toSet()
     private var request: Job? = null
     private var generation = 0
     private val catalogs = linkedMapOf<String, List<ThreadCard>>()
@@ -98,7 +114,7 @@ class FlowViewModel(application: Application) : AndroidViewModel(application) {
         if (loading) return
         rememberPosition(current)
         if (feedMode == "live") {
-            val candidates = threads.filter { it.board == current.board && (it.thumbnail != null || it.images > 0) }
+            val candidates = threads.filter { "${it.board}_${it.id}" !in hidden && it.board == current.board && (it.thumbnail != null || it.images > 0) }
             val at = candidates.indexOfFirst { it.id == current.thread }
             val next = if (at >= 0) candidates.getOrNull(at + direction) else null
             if (next == null) { message = "${if (direction > 0) "Last" else "First"} thread on /${current.board}/."; return }
@@ -129,7 +145,11 @@ class FlowViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             try {
                 if (historyOnly) app.vault.removeHistory(posts.map { it.key }.toSet())
-                else posts.forEach { WorkManager.getInstance(app).cancelUniqueWork("save-${it.key}"); app.vault.delete(it) }
+                else posts.forEach {
+                    WorkManager.getInstance(app).cancelUniqueWork("save-${it.key}")
+                    app.vault.delete(it)
+                    preferences.edit().putStringSet("excludedPosts", excluded() + it.key).apply()
+                }
                 if (!historyOnly && feed != null) { feed = null; tab = "saved" }
                 message = if (historyOnly) "History removed." else "${posts.size} saved files deleted."
             } catch (e: Exception) { if (e is CancellationException) throw e; message = e.message ?: "Could not delete these files." }

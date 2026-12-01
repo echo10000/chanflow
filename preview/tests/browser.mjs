@@ -9,9 +9,14 @@ await page.addInitScript(()=>localStorage.setItem('board','w'));
 const errors=[];page.on('pageerror',error=>errors.push(error.message));
 const video=await readFile('preview/tests/fixtures/playback.webm');
 const png=Buffer.from(await page.evaluate(()=>{const c=document.createElement('canvas');c.width=320;c.height=180;const g=c.getContext('2d');g.fillStyle='#71896d';g.fillRect(0,0,320,180);return c.toDataURL('image/png').split(',')[1];}),'base64');
+let appended = false;
 const counts=new Map();
-function postsFor(thread){return Array.from({length:thread===70?40:4},(_,i)=>({no:thread*1000+i+1,tim:100000+(thread-42)*100+i+1,ext:i<2?'.webm':'.png',filename:`fixture-${thread}-${i+1}`,w:320,h:180,fsize:i<2?video.length:png.length,com:`Post ${i+1}`,sub:i===0?`Thread ${thread}`:''}));}
-await page.route('**/api/**',route=>{const path=new URL(route.request().url()).pathname;let body;if(path.endsWith('boards.json'))body={boards:[{board:'w',title:'Playback fixtures',ws_board:1},{board:'g',title:'Technology',ws_board:1}]};else if(path.endsWith('catalog.json'))body=[{threads:Array.from({length:40},(_,i)=>({...postsFor(42+i)[0],no:42+i,images:42+i===70?39:3,replies:4}))}];else body={posts:postsFor(Number(path.match(/thread\/(\d+)/)[1]))};return route.fulfill({contentType:'application/json',body:JSON.stringify(body)});});
+function postsFor(thread){return Array.from({length:thread===70?40:(thread===42&&appended?5:4)},(_,i)=>({no:thread*1000+i+1,tim:100000+(thread-42)*100+i+1,ext:i<2?'.webm':'.png',filename:`fixture-${thread}-${i+1}`,w:320,h:180,fsize:i<2?video.length:png.length,com:`Post ${i+1}`,sub:i===0?`Thread ${thread}`:''}));}
+await page.route('**/api/**',route=>{const path=new URL(route.request().url()).pathname;let body;if(path.endsWith('boards.json'))body={boards:[{board:'w',title:'Playback fixtures',ws_board:1},{board:'g',title:'Technology',ws_board:1}]};else if(path.endsWith('catalog.json'))body=[{threads:Array.from({length:40},(_,i)=>({...postsFor(42+i)[0],no:42+i,images:42+i===70?39:3,replies:4}))}];else {
+  const posts=postsFor(Number(path.match(/thread\/(\d+)/)[1]));
+  posts.push({no:99001,com:'<a href="#p42002">&gt;&gt;42002</a><br>Text-only reply'});
+  body={posts};
+}return route.fulfill({contentType:'application/json',body:JSON.stringify(body)});});
 await page.route('**/media/**',route=>{const path=new URL(route.request().url()).pathname;counts.set(path,(counts.get(path)||0)+1);const isVideo=path.endsWith('.webm');return route.fulfill({status:200,headers:{'content-type':isVideo?'video/webm':'image/png','content-length':String(isVideo?video.length:png.length)},body:isVideo?video:png});});
 const waitFeed=()=>page.locator('#feed-stage').waitFor();
 const waitSaved=number=>page.waitForFunction(n=>document.querySelector('.saved-count')?.textContent===String(n),number);
@@ -36,6 +41,13 @@ async function checkCatalogReturn(phone){
 }
 try{
   await page.goto('http://127.0.0.1:4173');await page.locator('.thread-card').first().waitFor();
+  await page.locator('[data-hide="43"]').click();
+  await page.reload();
+  await page.locator('.thread-card').first().waitFor();
+  assert.equal(await page.locator('[data-thread="43"]').count(),0);
+  await page.locator('#hidden-threads').click();
+  await page.getByRole('button',{name:'Restore /w/ #43'}).click();
+  await page.getByRole('button',{name:'Close dialog'}).click();
   await checkCatalogReturn(false);await checkCatalogReturn(true);
   await page.mouse.move(700,450);await page.mouse.wheel(0,-10000);await sleep(150);
   await openThread(42);await page.waitForFunction(()=>document.querySelector('#next-status')?.textContent==='Next ready');
@@ -51,7 +63,16 @@ try{
   await swipe(0,-180);await page.waitForFunction(()=>document.querySelector('.position-label')?.textContent==='3 / 4');await sleep(300);await swipe(0,180);await page.waitForFunction(()=>document.querySelector('.position-label')?.textContent==='2 / 4');
   await page.getByRole('button',{name:'Unmute',exact:true}).click();await page.getByRole('button',{name:'Mute',exact:true}).click();
   await page.getByRole('button',{name:'Fill',exact:true}).click();assert.equal(await page.locator('.feed-stage.fill').count(),1);await page.getByRole('button',{name:'Fit',exact:true}).click();
-  await page.getByRole('button',{name:'Post',exact:true}).click();await page.getByRole('button',{name:'Close dialog'}).click();
+  const sameVideo=await page.locator('#feed-video').elementHandle();
+  await page.getByRole('button',{name:'Expand',exact:true}).click();
+  assert.equal(await page.locator('.feed-rail').isVisible(),false);
+  await page.locator('#exit-clean').click();
+  assert.ok(await sameVideo.evaluate(v=>v===document.querySelector('#feed-video')));
+  await page.getByRole('button',{name:'Discussion',exact:true}).click();
+  await page.getByText('Text-only reply',{exact:false}).last().waitFor();
+  await page.getByRole('button',{name:'>>42002',exact:true}).click();
+  assert.equal(await page.locator('.discussion-list article').count(),5);
+  await page.getByRole('button',{name:'Close dialog'}).click();
   await saveThread(4);await page.getByRole('button',{name:'Library',exact:false}).first().click();await waitSaved(4);
   await mkdir('preview/test-results',{recursive:true});await page.screenshot({path:'preview/test-results/thread-folders-desktop.png',scale:'css'});
   assert.equal(await page.locator('.thread-folder').count(),1,'Downloads opens to thread folders');assert.equal(await page.locator('.saved-tile').count(),0);
@@ -59,9 +80,15 @@ try{
   await page.getByRole('button',{name:'Select files',exact:true}).click();await page.locator('.saved-tile').first().click();await page.getByRole('button',{name:'Delete selected',exact:true}).click();
   await page.getByRole('button',{name:'Cancel',exact:true}).click();assert.equal(await page.locator('.saved-tile').count(),4);
   await page.getByRole('button',{name:'Delete selected',exact:true}).click();await page.locator('#confirm-batch').click();await waitSaved(3);assert.equal(await page.locator('.saved-tile').count(),3);
+  appended=true;
+  await page.locator('#update-folder').click();
+  await page.getByLabel('Restore previously deleted files').waitFor();
+  await page.getByRole('button',{name:'Download 1 file'}).click();
+  await waitSaved(4);
+  assert.equal(await page.locator('[data-key="w_42001"]').count(),0);
   await page.getByRole('button',{name:'All threads',exact:true}).click();assert.equal(await page.locator('.thread-folder').count(),1);
   await page.getByRole('button',{name:'Explore',exact:true}).click();await openThread(43);await saveThread(4);
-  await page.getByRole('button',{name:'Library',exact:false}).first().click();await waitSaved(7);assert.equal(await page.locator('.thread-folder').count(),2);
+  await page.getByRole('button',{name:'Library',exact:false}).first().click();await waitSaved(8);assert.equal(await page.locator('.thread-folder').count(),2);
   await page.getByRole('button',{name:'Select threads',exact:true}).click();await page.getByRole('button',{name:'Select visible',exact:true}).click();await page.getByRole('button',{name:'Delete threads',exact:true}).click();
   await page.getByRole('button',{name:'Cancel',exact:true}).click();assert.equal(await page.locator('.thread-folder').count(),2);
   await page.getByRole('button',{name:'Delete threads',exact:true}).click();await page.locator('#confirm-batch').click();await waitSaved(0);assert.equal(await page.locator('.thread-folder').count(),0);

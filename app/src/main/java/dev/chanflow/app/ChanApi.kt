@@ -97,6 +97,18 @@ class ChanApi(private val client: OkHttpClient) {
         }
     }
 
+    suspend fun discussion(board: String, thread: Long): List<DiscussionPost> = withContext(Dispatchers.IO) {
+        require(MediaRules.board(board) && thread > 0)
+        val posts = JSONObject(json("$board/thread/$thread.json")).getJSONArray("posts")
+        (0 until posts.length()).map { i ->
+            val p = posts.getJSONObject(i)
+            val body = Html.fromHtml(p.optString("com"), Html.FROM_HTML_MODE_LEGACY)
+            val quotes = body.getSpans(0, body.length, android.text.style.URLSpan::class.java)
+                .mapNotNull { link -> Regex("#p([0-9]+)").matchEntire(link.url)?.groupValues?.get(1)?.toLongOrNull() }.distinct()
+            DiscussionPost(p.getLong("no"), plain(p.optString("name", "Anonymous")), body.toString().trim(), quotes)
+        }
+    }
+
     private fun plain(html: String): String = Html.fromHtml(html, Html.FROM_HTML_MODE_LEGACY)
         .toString().replace('\u00a0', ' ').trim()
 }
