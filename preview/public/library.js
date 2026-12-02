@@ -14,11 +14,23 @@ export function createLibrary({updateThread,state,main,$,icon,escape,bytes,group
     main.innerHTML=`<header class="page-top"><div><h1>Library</h1><p>${groups.length} ${groups.length===1?"thread":"threads"} / ${state.saved.length} ${state.saved.length===1?"file":"files"} / ${bytes(total)} on this device</p></div>${folder?`<button class="text-button" id="play-folder">${icon('play')}${folder.files.some(p=>watched.has(p.key))?'Resume thread':'Play thread'}</button>`:''}</header>
       <div class="library-tabs"><button class="library-tab ${!recent?'active':''}" id="saved-tab">Downloads</button><button class="library-tab ${recent?'active':''}" id="history-tab">Recently watched</button></div>
       ${folder?`<div class="folder-navigation"><button class="text-button" id="all-saved-threads">${icon('arrow')}All threads</button><button class="text-button" id="update-folder">Update thread</button><button class="text-button danger-text" id="delete-folder">${icon('trash')}Delete thread</button></div><div class="folder-heading"><h2>${escape(folder.title)}</h2><p>/${folder.board}/ &nbsp; #${folder.thread} / ${folder.files.length} files / ${bytes(folder.bytes)}</p></div>`:''}
-      <div class="library-tools"><input id="saved-search" placeholder="${recent?'Search history…':root?'Search saved threads…':'Search files…'}" aria-label="Search library" value="${escape(view.query)}">
+      <div class="library-organize"><h2>${root?'Saved threads':recent?'Watch history':'Saved files'}</h2>${source.length?'<button class="text-button" id="library-disclosure" aria-controls="library-controls">Filter &amp; select</button>':''}</div><section id="library-controls" hidden><div class="library-tools"><input id="saved-search" placeholder="${recent?'Search history…':root?'Search saved threads…':'Search files…'}" aria-label="Search library" value="${escape(view.query)}">
       ${root||recent?`<select id="saved-sort" aria-label="Sort library"><option value="recent">${recent?'Last watched':'Newest threads'}</option><option value="oldest">Oldest first</option><option value="board">By board</option></select><select id="library-board" aria-label="Filter saved boards"><option value="">All boards</option>${[...new Set(source.map(p=>p.board))].sort().map(b=>`<option value="${b}">/${b}/</option>`).join('')}</select>`:''}
       <button class="text-button" id="select-files">${state.selecting?'Done':selectLabel}</button>${recent?'<button class="text-button" id="clear-history">Clear history</button>':''}</div>
       <div class="library-actions">${state.selecting?`<button class="text-button" id="select-all">Select visible</button><span id="selection-count"></span><button class="text-button delete-selected" id="delete-selected">${recent?'Remove selected':root?'Delete threads':'Delete selected'}</button>`:!recent?'<span>Available offline</span><div class="library-filter"><button data-filter="all">All</button><button data-filter="unwatched">Unwatched</button><button data-filter="watched">Watched</button></div>':'<span>Resume from where you stopped</span>'}</div>
-      ${state.failed.length?`<div class="error-message">${state.failed.length} saves failed.<button class="text-button" id="retry-saves">Retry</button><button class="text-button" id="dismiss-failed">Dismiss</button></div>`:''}<div id="saved-content"></div>`;
+      </section>${state.failed.length?`<div class="error-message">${state.failed.length} saves failed.<button class="text-button" id="retry-saves">Retry</button><button class="text-button" id="dismiss-failed">Dismiss</button></div>`:''}<div id="saved-content"></div>`;
+    const controls=$('#library-controls'), disclosure=$('#library-disclosure');
+    function showControls(open) {
+      view.toolsOpen=open;
+      controls.hidden=!open;
+      if(disclosure){
+        disclosure.setAttribute('aria-expanded',String(open));
+        const filtered=view.query||view.board||view.sort!=='recent'||(!recent&&state.watchedFilter!=='all');
+        disclosure.textContent=open?'Close filters':filtered?'Filters active':'Filter & select';
+      }
+    }
+    showControls(Boolean(source.length && (view.toolsOpen||state.selecting)));
+    if(disclosure)disclosure.onclick=()=>showControls(controls.hidden);
     if($('#saved-sort'))$('#saved-sort').value=view.sort;
     if($('#library-board'))$('#library-board').value=view.board;
     let visible=[],visibleGroups=[];
@@ -65,5 +77,5 @@ export function createLibrary({updateThread,state,main,$,icon,escape,bytes,group
     draw();updateDownloadBanner();sidebar();restoreScroll();
   };
 
-  function emptyMessage(q,recent,root){return `<div class="empty-state">${icon('bookmark')}<h2>${q?'No matching results':recent?'Nothing watched yet':root&&!state.saved.length?'Your library starts here':'No files in this filter'}</h2><p>${q?'Try a different search.':recent?'Threads you watch appear here with their playback position.':root?'Downloaded media is organized by its original thread.':'Choose another filter to see more files.'}</p>${root&&!state.saved.length&&!q?'<button class="primary" id="browse-empty">Explore threads</button>':''}</div>`;}
+  function emptyMessage(q,recent,root){return `<div class="empty-state">${icon('bookmark')}<h2>${q?'No matching results':recent?'Nothing watched yet':root&&!state.saved.length?'No saved threads yet':'No files in this filter'}</h2><p>${q?'Try a different search.':recent?'Threads you watch appear here with their playback position.':root?'Downloaded media is organized by its original thread.':'Choose another filter to see more files.'}</p>${root&&!state.saved.length&&!q?'<button class="primary" id="browse-empty">Explore threads</button>':''}</div>`;}
 }

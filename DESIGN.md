@@ -10,19 +10,17 @@ TikTok's desktop modular playback view. Primary references:
 https://www.cosmos.so/ , https://www.are.na/root/interface ,
 https://newsroom.tiktok.com/new-features-bring-tiktok-magic-to-desktop?lang=en
 
-Palette: black #111111, charcoal #1C1C1C, warm white #EDEDE9, gray #898985,
-sage #A3B7A3. Restrict sage to active state and download progress. No colored panels.
-Arial/Helvetica for compact UI text and a tightly spaced, medium-weight wordmark.
-Use monospace only for actual board codes and numeric thread IDs.
+The catalog pairs a warm paper board heading (#E7E6D7) with a charcoal canvas.
+Use serif type for page headings and text-only threads, sans serif for attachment
+titles and controls, and monospace for board codes. Sage (#BED69F) marks the
+selected board and interactive details.
 
-Desktop has a single slim top navigation, no dashboard sidebar and no hero copy.
-Board navigation is a compact line of actual board codes. Threads form a dense,
-variable-aspect image wall with unboxed captions and very small corner radii.
-The feed fills the available screen. The top shows the current board/thread; a small
-right-hand rail provides mute, fit, save and discussion actions. A restrained bottom
-caption opens the post. Browse and Saved share the bottom navigation. Saved uses a
-thread folders with quiet mosaic covers, counts and storage sizes. Opening a folder
-reveals the recycling file grid and the same swipe viewer, entirely offline.
+Open media from the thumbnail or title. The reply count opens the discussion.
+Text-only threads open directly in reading view. Place Hide in each thread’s
+options menu. Give the player a short rail for frequent actions and keep sizing
+and file removal in the media options beside the caption. Downloads opens to
+thread folders with mosaic covers. Search, sorting, and selection share a
+disclosure above the collection. Recently watched has its own tab.
 
 Navigation: up/down stays within a thread; left/right changes threads on the same
 board. Board changes are explicit via the board picker. Back restores the catalog or

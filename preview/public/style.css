@@ -17,3 +17,81 @@
 .folder-navigation{position:sticky;top:72px;z-index:2;display:flex;align-items:center;justify-content:space-between;padding:8px 0;background:#111;border-bottom:1px solid #30302e}.folder-navigation .danger-text{color:#be9786}.phone .folder-navigation{top:-21px}@media(max-width:650px){.folder-navigation{top:60px}}
 .feed-stage{touch-action:none}
 .catalog-item{break-inside:avoid;margin-bottom:18px}.catalog-item[hidden]{display:none}.catalog-item .thread-card{margin-bottom:0}.catalog-actions,.discussion-tabs{display:flex;gap:16px}.catalog-actions button,.discussion-tabs button,.discussion-list button,#toast button{padding:8px 0;color:var(--accent);font-size:12px}.discussion-tabs [aria-pressed=true]{text-decoration:underline}.discussion-list{overflow:auto;max-height:55dvh}.discussion-list article{border-top:1px solid var(--line);padding:14px 0}.discussion-list p{white-space:pre-wrap;overflow-wrap:anywhere}.discussion-list small{color:var(--accent)}#thread-update .primary,#hidden-list button{display:block;margin-top:12px}#exit-clean{display:none}.clean-video #feed-stage{position:fixed;inset:0;width:100%;height:100dvh;z-index:100;background:black}.clean-video .feed-rail{display:none}.clean-video #exit-clean{display:block;position:absolute;right:12px;top:12px;border-radius:50%;background:#161616cc;color:white;width:44px;height:44px;font-size:24px;z-index:4}#toast:has(button){pointer-events:auto}
+
+/* Reading surfaces */
+:root {
+  --muted: #aaa99f;
+  --accent: #bed69f;
+  --paper: #e7e6d7;
+  font-family: Inter, "Segoe UI", sans-serif;
+}
+.app:not(.feed-mode) #main { max-width: 1540px; margin-inline: auto; width: 100%; }
+.board-masthead {
+  background: var(--paper); color: #20231d; border-radius: 12px;
+  padding: clamp(16px, 2.4vw, 34px); justify-content: flex-start; gap: 20px; margin-bottom: 14px;
+}
+.board-stamp {
+  display: grid; place-items: center; padding: 0 12px; height: 58px; min-width: 62px;
+  font: 600 22px/1 Consolas, monospace; color: #33482e; border: 1px solid #9fa693; border-radius: 8px;
+}
+.board-title { flex: 1; min-width: 0; }
+.app .page-top h1 {
+  font: normal clamp(32px, 3.2vw, 50px)/1.06 Georgia, serif; letter-spacing: -.04em;
+  overflow-wrap: anywhere;
+}
+.app .page-top p { font-size: 13px; color: var(--muted); }
+.app .board-title p { color: #51584b; }
+.mast-actions { display: flex; gap: 12px; align-items: center; }
+.mast-actions button { color: #394236; font-size: 13px; min-height: 44px; }
+#refresh-board { width: 44px; justify-content: center; border: 1px solid #aeb3a4; border-radius: 50%; }
+#refresh-board svg { width: 18px; height: 18px; }
+.app .board-row { gap: 7px; padding-bottom: 14px; margin-bottom: 18px; }
+.board-chip { background: #20221e; border-radius: 18px; padding: 9px 14px; color: #c7c9be; }
+.board-chip.selected { background: var(--accent); color: #1c2616; }
+.board-chip:hover { box-shadow: inset 0 0 0 1px #8f9b85; }
+.section-heading h2, .library-organize h2 { font-size: 18px; font-weight: 600; letter-spacing: -.035em; margin: 0; }
+.section-heading h2 { color: var(--paper); }
+.app .thread-search { padding: 9px 12px; border-radius: 7px; background: #21221f; font-size: 13px; }
+.app .thread-card h3,.app .thread-folder h3,.app .saved-tile h3 {
+  font: 600 16px/1.35 Inter, "Segoe UI", sans-serif; letter-spacing: -.025em;
+  white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; margin-bottom: 0;
+}
+.thread-cover,.folder-cover { border-radius: 8px; }
+.thread-cover:has(.media-count):not(:has(img)) { aspect-ratio: 1.35; background: #282c25; }
+.media-count { background: #121510e8; font-size: 11px; border-radius: 12px; padding: 4px 8px; }
+.catalog-actions { align-items: center; justify-content: space-between; }
+.catalog-actions button { display: flex; align-items: center; gap: 7px; min-height: 40px; }
+.catalog-actions button:last-child { width: 44px; justify-content: center; color: var(--muted); }
+.catalog-actions svg { width: 16px; height: 16px; }
+.catalog-actions button:hover { color: white; }
+.library-tabs { display: inline-flex; border: 1px solid var(--line); border-radius: 22px; padding: 3px; gap: 0; margin-bottom: 16px; }
+.app .library-tab { border: 0; padding: 9px 16px; font-size: 14px; border-radius: 18px; color: var(--muted); }
+.library-tab.active { background: var(--accent); color: #1d2917; }
+.library-organize { display: flex; align-items: center; justify-content: space-between; min-height: 48px; border-top: 1px solid var(--line); margin-bottom: 12px; }
+.library-organize .text-button { color: var(--accent); font-size: 13px; min-height: 44px; }
+.app .folder-watched,.app .thread-folder p,.app .saved-tile p { font-size: 12px; margin-top: 5px; }
+.app .feed-header h2,.app .caption-text h3 { font-size: 15px; font-weight: 600; }
+.app .caption-text p,.app .feed-header p { font-size: 12px; }
+.feed-header .batch-save,.feed-header .thread-menu { min-height: 44px; min-width: 44px; justify-content: center; }
+.phone .board-masthead { gap: 10px; padding: 16px; flex-wrap: wrap; }
+.phone .board-stamp { height: 42px; min-width: 42px; font-size: 15px; padding: 0 7px; }
+.phone .mast-actions { gap: 4px; }
+.phone .mast-actions #hidden-threads { max-width: 55px; font-size: 12px; }
+.phone .page-top h1 { font-size: 29px; }
+.phone .board-title p { font-size: 12px; }
+.phone .feed-position { flex-direction: row; }
+@media (max-width: 650px) {
+  .board-masthead { gap: 10px; padding: 16px; }
+  .board-stamp { height: 42px; min-width: 42px; font-size: 15px; padding: 0 7px; }
+  .mast-actions { gap: 4px; }
+  .mast-actions #hidden-threads { max-width: 55px; font-size: 12px; }
+  .app .page-top h1 { font-size: 29px; }
+  .app .board-title p { font-size: 12px; }
+}
+
+.mast-actions [hidden] { display: none; }
+.text-thread { background: #232720; border-radius: 8px; padding: 14px; }
+.text-thread .thread-cover { background: transparent; min-height: 0; }
+.text-thread .thread-cover:has(.media-count):not(:has(img)) { aspect-ratio: auto; background: transparent; }
+.text-thread .media-count { position: static; display: inline-flex; padding: 0; background: transparent; color: var(--accent); }
+.app .text-thread h3 { font-family: Georgia, serif; font-weight: 400; font-size: 20px; -webkit-line-clamp: 4; }

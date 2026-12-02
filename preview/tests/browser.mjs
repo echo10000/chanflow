@@ -41,6 +41,7 @@ async function checkCatalogReturn(phone){
 }
 try{
   await page.goto('http://127.0.0.1:4173');await page.locator('.thread-card').first().waitFor();
+  await page.locator('[data-options="43"]').click();
   await page.locator('[data-hide="43"]').click();
   await page.reload();
   await page.locator('.thread-card').first().waitFor();
@@ -62,7 +63,7 @@ try{
   await sleep(450);await swipe(180,0);await page.waitForFunction(()=>document.querySelector('.feed-header h2')?.textContent==='Thread 42');
   await swipe(0,-180);await page.waitForFunction(()=>document.querySelector('.position-label')?.textContent==='3 / 4');await sleep(300);await swipe(0,180);await page.waitForFunction(()=>document.querySelector('.position-label')?.textContent==='2 / 4');
   await page.getByRole('button',{name:'Unmute',exact:true}).click();await page.getByRole('button',{name:'Mute',exact:true}).click();
-  await page.getByRole('button',{name:'Fill',exact:true}).click();assert.equal(await page.locator('.feed-stage.fill').count(),1);await page.getByRole('button',{name:'Fit',exact:true}).click();
+  await page.getByRole('button',{name:'Media options'}).click();await page.getByRole('button',{name:'Fill',exact:true}).click();assert.equal(await page.locator('.feed-stage.fill').count(),1);await page.getByRole('button',{name:'Media options'}).click();await page.getByRole('button',{name:'Fit',exact:true}).click();
   const sameVideo=await page.locator('#feed-video').elementHandle();
   await page.getByRole('button',{name:'Expand',exact:true}).click();
   assert.equal(await page.locator('.feed-rail').isVisible(),false);
@@ -77,6 +78,7 @@ try{
   await mkdir('preview/test-results',{recursive:true});await page.screenshot({path:'preview/test-results/thread-folders-desktop.png',scale:'css'});
   assert.equal(await page.locator('.thread-folder').count(),1,'Downloads opens to thread folders');assert.equal(await page.locator('.saved-tile').count(),0);
   await page.getByRole('button',{name:'Open saved thread w_42',exact:true}).click();assert.equal(await page.locator('.saved-tile').count(),4);
+  await page.locator('#library-disclosure[aria-expanded=false]').click();
   await page.getByRole('button',{name:'Select files',exact:true}).click();await page.locator('.saved-tile').first().click();await page.getByRole('button',{name:'Delete selected',exact:true}).click();
   await page.getByRole('button',{name:'Cancel',exact:true}).click();assert.equal(await page.locator('.saved-tile').count(),4);
   await page.getByRole('button',{name:'Delete selected',exact:true}).click();await page.locator('#confirm-batch').click();await waitSaved(3);assert.equal(await page.locator('.saved-tile').count(),3);
@@ -89,6 +91,7 @@ try{
   await page.getByRole('button',{name:'All threads',exact:true}).click();assert.equal(await page.locator('.thread-folder').count(),1);
   await page.getByRole('button',{name:'Explore',exact:true}).click();await openThread(43);await saveThread(4);
   await page.getByRole('button',{name:'Library',exact:false}).first().click();await waitSaved(8);assert.equal(await page.locator('.thread-folder').count(),2);
+  await page.locator('#library-disclosure[aria-expanded=false]').click();
   await page.getByRole('button',{name:'Select threads',exact:true}).click();await page.getByRole('button',{name:'Select visible',exact:true}).click();await page.getByRole('button',{name:'Delete threads',exact:true}).click();
   await page.getByRole('button',{name:'Cancel',exact:true}).click();assert.equal(await page.locator('.thread-folder').count(),2);
   await page.getByRole('button',{name:'Delete threads',exact:true}).click();await page.locator('#confirm-batch').click();await waitSaved(0);assert.equal(await page.locator('.thread-folder').count(),0);

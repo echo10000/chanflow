@@ -19,6 +19,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -40,6 +42,7 @@ internal fun Library(vm: FlowViewModel, jobs: List<WorkInfo>, onDelete: (List<Me
     val folder = groups.firstOrNull { it.key == vm.libraryThread }.takeUnless { recent }
     val root = !recent && folder == null
     val scope = if (recent) "history" else folder?.key ?: "threads"
+    var toolsOpen by rememberSaveable(scope) { mutableStateOf(false) }
     val query = queries[scope].orEmpty()
     val watched = vm.history.associateBy { it.post.key }
     val foldersScroll = rememberLazyStaggeredGridState()
@@ -64,21 +67,21 @@ internal fun Library(vm: FlowViewModel, jobs: List<WorkInfo>, onDelete: (List<Me
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         Row(Modifier.fillMaxWidth().padding(top = 24.dp, bottom = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("Library", fontSize = 25.sp, letterSpacing = (-.8).sp)
-                Text("${groups.size} threads / ${vm.saved.size} files / ${size(vm.saved.sumOf { it.bytes })}", fontSize = 10.sp, color = Gray, modifier = Modifier.padding(top = 6.dp))
+                Text("Library", fontFamily = FontFamily.Serif, fontSize = 32.sp, letterSpacing = (-1).sp)
+                Text("${groups.size} threads / ${vm.saved.size} files / ${size(vm.saved.sumOf { it.bytes })}", fontSize = 12.sp, color = Gray, modifier = Modifier.padding(top = 4.dp))
             }
             if (folder != null) TextButton(onClick = { vm.openSaved(folder.files) }) {
                 Icon(Icons.Outlined.PlayArrow, null, Modifier.size(17.dp))
                 Text(if (folder.files.any { it.key in watched }) "Resume thread" else "Play thread", fontSize = 11.sp)
             }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(22.dp)) {
-            listOf(false to "Downloads", true to "Recently watched").forEach { (value, text) ->
-                Text(text, color = if (recent == value) Paper else Gray, fontSize = 12.sp,
-                    modifier = Modifier.clickable { recent = value; if (!value) up(); selected = emptySet(); selecting = false }.padding(bottom = 15.dp))
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+            listOf("Downloads", "Recently watched").forEachIndexed { index, label ->
+                SegmentedButton(selected = recent == (index == 1), shape = SegmentedButtonDefaults.itemShape(index, 2),
+                    onClick = { recent = index == 1; if (!recent) up(); selected = emptySet(); selecting = false },
+                    icon = {}) { Text(label, fontSize = 14.sp) }
             }
         }
-        HorizontalDivider(color = Line)
         if (folder != null) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 TextButton(onClick = ::up, contentPadding = PaddingValues(0.dp)) {
@@ -91,29 +94,38 @@ internal fun Library(vm: FlowViewModel, jobs: List<WorkInfo>, onDelete: (List<Me
             Text(folder.title, fontSize = 17.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text("/${folder.board}/  #${folder.thread} / ${folder.files.size} files / ${size(folder.bytes)}", color = Gray, fontSize = 10.sp, modifier = Modifier.padding(top = 6.dp))
         }
-        TextField(value = query, onValueChange = { queries = queries + (scope to it) },
-            placeholder = { Text(if (root) "Search saved threads…" else "Search files…", fontSize = 12.sp) },
-            modifier = Modifier.fillMaxWidth(), singleLine = true,
-            colors = TextFieldDefaults.colors(unfocusedContainerColor = Ink, focusedContainerColor = Ink, unfocusedIndicatorColor = Color.Transparent))
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            TextButton(onClick = { selecting = !selecting; selected = emptySet() }, contentPadding = PaddingValues(0.dp)) {
-                Text(if (selecting) "Done" else if (root) "Select threads" else "Select files", fontSize = 11.sp)
-            }
-            if (selecting) {
-                TextButton(onClick = { selected = if (visible.isNotEmpty() && visible.all { it.key in selected }) emptySet() else visible.map { it.key }.toSet() }) { Text("Select visible", fontSize = 10.sp) }
-                Spacer(Modifier.weight(1f))
-                TextButton(enabled = selected.isNotEmpty(), onClick = { onDelete(vm.saved.filter { it.key in selected }.takeUnless { recent } ?: source.filter { it.key in selected }, recent); selected = emptySet(); selecting = false }) {
-                    Text("Delete (${if (root) visibleGroups.count { it.files.all { p -> p.key in selected } } else selected.size})", fontSize = 11.sp, color = Color(0xffd6a58e))
-                }
-            } else {
-                if (root) TextButton(onClick = { oldest = !oldest }) { Text(if (oldest) "Oldest threads" else "Newest threads", fontSize = 11.sp) }
-                Spacer(Modifier.weight(1f))
-                if (recent) TextButton(onClick = { onDelete(source, true) }, enabled = source.isNotEmpty()) { Text("Clear history", fontSize = 11.sp, color = Gray) }
+        if (source.isNotEmpty()) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(if (root) "Saved threads" else if (recent) "Watch history" else "Saved files",
+                fontWeight = FontWeight.Medium, fontSize = 16.sp, modifier = Modifier.weight(1f))
+            TextButton(onClick = { toolsOpen = !toolsOpen }) {
+                Text(if (toolsOpen) "Close filters" else if (query.isNotBlank() || (!recent && filter != "All") || selecting || (root && oldest)) "Filters •" else "Filter & select")
             }
         }
-        if (!recent && !selecting) Row(horizontalArrangement = Arrangement.spacedBy(24.dp), modifier = Modifier.padding(bottom = 16.dp)) {
-            listOf("All", "Unwatched", "Watched").forEach { label -> Text(label, color = if (filter == label) Sage else Gray, fontSize = 11.sp,
-                modifier = Modifier.clickable { filter = label }.padding(vertical = 6.dp)) }
+        if (toolsOpen && source.isNotEmpty()) {
+            TextField(value = query, onValueChange = { queries = queries + (scope to it) },
+                placeholder = { Text(if (root) "Search saved threads…" else "Search files…", fontSize = 12.sp) },
+                modifier = Modifier.fillMaxWidth(), singleLine = true,
+                colors = TextFieldDefaults.colors(unfocusedContainerColor = Ink, focusedContainerColor = Ink, unfocusedIndicatorColor = Color.Transparent))
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                TextButton(onClick = { selecting = !selecting; selected = emptySet() }, contentPadding = PaddingValues(0.dp)) {
+                    Text(if (selecting) "Done" else if (root) "Select threads" else "Select files", fontSize = 11.sp)
+                }
+                if (selecting) {
+                    TextButton(onClick = { selected = if (visible.isNotEmpty() && visible.all { it.key in selected }) emptySet() else visible.map { it.key }.toSet() }) { Text("Select visible", fontSize = 10.sp) }
+                    Spacer(Modifier.weight(1f))
+                    TextButton(enabled = selected.isNotEmpty(), onClick = { onDelete(vm.saved.filter { it.key in selected }.takeUnless { recent } ?: source.filter { it.key in selected }, recent); selected = emptySet(); selecting = false }) {
+                        Text("Delete (${if (root) visibleGroups.count { it.files.all { p -> p.key in selected } } else selected.size})", fontSize = 11.sp, color = Color(0xffd6a58e))
+                    }
+                } else {
+                    if (root) TextButton(onClick = { oldest = !oldest }) { Text(if (oldest) "Oldest threads" else "Newest threads", fontSize = 11.sp) }
+                    Spacer(Modifier.weight(1f))
+                    if (recent) TextButton(onClick = { onDelete(source, true) }, enabled = source.isNotEmpty()) { Text("Clear history", fontSize = 11.sp, color = Gray) }
+                }
+            }
+            if (!recent && !selecting) Row(horizontalArrangement = Arrangement.spacedBy(24.dp), modifier = Modifier.padding(bottom = 16.dp)) {
+                listOf("All", "Unwatched", "Watched").forEach { label -> Text(label, color = if (filter == label) Sage else Gray, fontSize = 11.sp,
+                    modifier = Modifier.clickable { filter = label }.padding(vertical = 6.dp)) }
+            }
         }
         DownloadStatus(jobs, vm)
         if (visible.isEmpty()) Empty(if (recent) "Media you watch will appear here with its resume position."
@@ -160,7 +172,7 @@ internal fun Library(vm: FlowViewModel, jobs: List<WorkInfo>, onDelete: (List<Me
 @Composable
 private fun SavedThreadCard(group: SavedThread, watched: Int, selecting: Boolean, selected: Boolean, onClick: () -> Unit, onDelete: () -> Unit) {
     Column(Modifier.clickable(onClick = onClick).semantics { contentDescription = "Open saved thread ${group.key}" }) {
-        Box(Modifier.fillMaxWidth().height(150.dp).clip(RoundedCornerShape(3.dp)).background(Color(0xff22221e))) {
+        Box(Modifier.fillMaxWidth().height(150.dp).clip(RoundedCornerShape(8.dp)).background(Color(0xff22221e))) {
             val covers = group.files.take(4)
             Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                 for (column in 0 until if (covers.size == 1) 1 else 2) Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -177,8 +189,8 @@ private fun SavedThreadCard(group: SavedThread, watched: Int, selecting: Boolean
             Text("${group.files.size} files", color = Paper, fontSize = 10.sp,
                 modifier = Modifier.align(Alignment.BottomEnd).padding(6.dp).background(Color(0xdd111111)).padding(5.dp))
         }
-        Text(group.title, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 16.sp, modifier = Modifier.padding(top = 9.dp, bottom = 5.dp))
-        Text("/${group.board}/  #${group.thread} / ${size(group.bytes)}", color = Gray, fontSize = 9.sp)
-        Text("$watched / ${group.files.size} watched", color = Sage, fontSize = 9.sp, modifier = Modifier.padding(top = 5.dp))
+        Text(group.title, fontWeight = FontWeight.Medium, fontSize = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 19.sp, modifier = Modifier.padding(top = 9.dp, bottom = 5.dp))
+        Text("/${group.board}/  #${group.thread} / ${size(group.bytes)}", color = Gray, fontSize = 12.sp)
+        Text("$watched / ${group.files.size} watched", color = Sage, fontSize = 12.sp, modifier = Modifier.padding(top = 5.dp))
     }
 }

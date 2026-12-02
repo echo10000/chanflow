@@ -73,8 +73,8 @@ import java.util.Locale
 
 internal val Ink = Color(0xff111111)
 internal val Paper = Color(0xffedede9)
-internal val Gray = Color(0xff898985)
-internal val Sage = Color(0xffa3b7a3)
+internal val Gray = Color(0xffaaa99f)
+internal val Sage = Color(0xffbed69f)
 internal val Line = Color(0xff30302e)
 private val Palette = darkColorScheme(primary = Sage, onPrimary = Ink, background = Ink,
     surface = Ink, surfaceVariant = Color(0xff1c1c1c), onSurface = Paper,
@@ -118,7 +118,7 @@ private fun FlowUi(vm: FlowViewModel = viewModel()) {
     fun save(items: List<MediaPost>) { (context as? MainActivity)?.askNotifications(); vm.save(items) }
     BackHandler(enabled = vm.feed != null) { vm.navigate(vm.tab) }
     Scaffold(containerColor = Ink, contentWindowInsets = WindowInsets(0, 0, 0, 0), snackbarHost = { SnackbarHost(snack) }, topBar = {
-        if (!vm.immersive) Row(Modifier.fillMaxWidth().statusBarsPadding().height(60.dp).padding(horizontal = 17.dp),
+        if (vm.feed == null) Row(Modifier.fillMaxWidth().statusBarsPadding().height(60.dp).padding(horizontal = 17.dp),
             verticalAlignment = Alignment.CenterVertically) {
             Text("chanflow", fontSize = 22.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-1).sp,
                 modifier = Modifier.clickable { vm.navigate("browse") })
@@ -136,7 +136,7 @@ private fun FlowUi(vm: FlowViewModel = viewModel()) {
             }
         }
     }) { inset ->
-        Column(Modifier.fillMaxSize().padding(inset).navigationBarsPadding()) {
+        Column(Modifier.fillMaxSize().padding(inset).then(if (vm.feed != null && !vm.immersive) Modifier.statusBarsPadding() else Modifier).navigationBarsPadding()) {
             HorizontalDivider(color = Line)
             val media = vm.feed
             if (media != null) {
@@ -168,23 +168,32 @@ private fun Browse(vm: FlowViewModel, onBoards: () -> Unit) {
     val scroll = androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState()
     var filter by rememberSaveable(vm.board) { mutableStateOf("") }
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
-        Row(Modifier.fillMaxWidth().padding(top = 24.dp, bottom = 17.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(vm.boards.firstOrNull { it.id == vm.board }?.title ?: "/${vm.board}/", fontSize = 23.sp, letterSpacing = (-.7).sp)
-                Text("/${vm.board}/  ${vm.threads.size} active threads", color = Gray, fontFamily = FontFamily.Monospace, fontSize = 10.sp, modifier = Modifier.padding(top = 6.dp))
+        val mastheadInk = Color(0xff20231d)
+        Row(Modifier.fillMaxWidth().padding(vertical = 12.dp)
+            .background(Color(0xffe7e6d7), RoundedCornerShape(12.dp)).padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Text("/${vm.board}/", color = Color(0xff33482e), fontFamily = FontFamily.Monospace, fontSize = 16.sp,
+                modifier = Modifier.border(1.dp, Color(0xff9fa693), RoundedCornerShape(7.dp))
+                    .clickable(onClickLabel = "Choose board", onClick = onBoards).padding(horizontal = 9.dp, vertical = 12.dp))
+            Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                Text(vm.boards.firstOrNull { it.id == vm.board }?.title ?: "/${vm.board}/", color = mastheadInk,
+                    fontFamily = FontFamily.Serif, fontSize = 29.sp, lineHeight = 31.sp, letterSpacing = (-1).sp)
+                Text("${vm.threads.size} active threads", color = Color(0xff51584b), fontSize = 12.sp)
             }
-            IconButton(onClick = { vm.chooseBoard(vm.board, refresh = true) }) { Icon(Icons.Outlined.Refresh, "Refresh threads", tint = Gray, modifier = Modifier.size(20.dp)) }
+            IconButton(onClick = { vm.chooseBoard(vm.board, refresh = true) }) {
+                Icon(Icons.Outlined.Refresh, "Refresh threads", tint = mastheadInk, modifier = Modifier.size(20.dp))
+            }
         }
-        LazyRow(Modifier.fillMaxWidth().padding(bottom = 16.dp), horizontalArrangement = Arrangement.spacedBy(23.dp), verticalAlignment = Alignment.CenterVertically) {
+        LazyRow(Modifier.fillMaxWidth().padding(bottom = 16.dp), horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
             items(listOf(vm.board, "wsg", "w", "g", "a", "v", "co", "lit").distinct()) { id ->
-                Text("/$id/", color = if (id == vm.board) Sage else Gray, fontFamily = FontFamily.Monospace, fontSize = 12.sp,
-                    modifier = Modifier.clickable { vm.chooseBoard(id) }.padding(vertical = 7.dp))
+                Text("/$id/", color = if (id == vm.board) Ink else Paper, fontFamily = FontFamily.Monospace, fontSize = 12.sp,
+                    modifier = Modifier.clip(CircleShape).background(if (id == vm.board) Sage else Line).clickable { vm.chooseBoard(id) }.padding(horizontal = 13.dp, vertical = 10.dp))
             }
             item { IconButton(onClick = onBoards, modifier = Modifier.size(28.dp)) { Icon(Icons.Outlined.Add, "Find a board", Modifier.size(18.dp), tint = Gray) } }
         }
         HorizontalDivider(color = Line)
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("Latest threads", fontSize = 11.sp, color = Gray, modifier = Modifier.weight(1f))
+            Text("Latest threads", fontSize = 16.sp, fontWeight = FontWeight.Medium, color = Paper, modifier = Modifier.weight(1f))
             TextField(value = filter, onValueChange = { filter = it }, placeholder = { Text("Filter threads…", fontSize = 11.sp) },
                 singleLine = true, modifier = Modifier.width(150.dp), textStyle = LocalTextStyle.current.copy(fontSize = 12.sp),
                 colors = TextFieldDefaults.colors(unfocusedContainerColor = Ink, focusedContainerColor = Ink, unfocusedIndicatorColor = Color.Transparent))
@@ -197,18 +206,41 @@ private fun Browse(vm: FlowViewModel, onBoards: () -> Unit) {
             LazyVerticalStaggeredGrid(columns = StaggeredGridCells.Adaptive(158.dp), state = scroll, horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalItemSpacing = 20.dp, contentPadding = PaddingValues(bottom = 24.dp)) {
                 items(rows, key = { it.id }) { row ->
-                    Column(Modifier.clickable { vm.openThread(row) }) {
-                        Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(2.dp)).background(Color(0xff1b1b1a))) {
-                            AsyncImage(model = row.thumbnail, contentDescription = null, contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxWidth().heightIn(min = 100.dp, max = 230.dp).aspectRatio(1.25f))
-                            Text("${row.images + 1}", fontSize = 9.sp, color = Paper,
-                                modifier = Modifier.align(Alignment.BottomEnd).padding(6.dp).background(Color(0xcc111111)).padding(4.dp))
+                    var menuOpen by remember(row.id) { mutableStateOf(false) }
+                    val count = row.images + if (row.thumbnail != null) 1 else 0
+                    Column {
+                        Column(Modifier.clickable {
+                            if (count == 0) vm.discussion = DiscussionTarget(row.board, row.id) else vm.openThread(row)
+                        }) {
+                            if (count == 0) Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Outlined.ChatBubbleOutline, null, Modifier.size(15.dp), tint = Sage)
+                                Text("Text thread", color = Sage, fontSize = 12.sp, modifier = Modifier.padding(start = 6.dp))
+                            } else Box(Modifier.fillMaxWidth().aspectRatio(1.32f).clip(RoundedCornerShape(8.dp)).background(Line)) {
+                                if (row.thumbnail != null) AsyncImage(model = row.thumbnail, contentDescription = null,
+                                    contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                                Text(if (count == 1) "1 file" else "$count files", fontSize = 11.sp, color = Paper,
+                                    modifier = Modifier.align(Alignment.BottomEnd).padding(7.dp)
+                                        .background(Color(0xde161815), CircleShape).padding(horizontal = 8.dp, vertical = 3.dp))
+                            }
+                            Text(row.title, fontSize = if (count == 0) 19.sp else 15.sp, fontFamily = if (count == 0) FontFamily.Serif else FontFamily.Default,
+                                fontWeight = FontWeight.Medium, maxLines = if (count == 0) 4 else 2,
+                                overflow = TextOverflow.Ellipsis, lineHeight = 19.sp, modifier = Modifier.padding(top = 8.dp))
                         }
-                        Text(row.title, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 16.sp,
-                            modifier = Modifier.padding(top = 8.dp, bottom = 4.dp))
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            TextButton(onClick = { vm.discussion = DiscussionTarget(row.board, row.id) }) { Text("Read thread", fontSize = 11.sp) }
-                            TextButton(onClick = { vm.hide("${row.board}_${row.id}") }) { Text("Hide", fontSize = 11.sp) }
+                            TextButton(onClick = { vm.discussion = DiscussionTarget(row.board, row.id) }, contentPadding = PaddingValues(0.dp)) {
+                                Icon(Icons.Outlined.ChatBubbleOutline, null, Modifier.size(15.dp))
+                                Text(" ${row.replies} replies", fontSize = 12.sp)
+                            }
+                            Spacer(Modifier.weight(1f))
+                            Box {
+                                IconButton(onClick = { menuOpen = true }) { Icon(Icons.Outlined.MoreHoriz, "Thread options", tint = Gray) }
+                                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                                    DropdownMenuItem(text = { Text("Hide thread") }, onClick = {
+                                        menuOpen = false
+                                        vm.hide("${row.board}_${row.id}")
+                                    })
+                                }
+                            }
                         }
                     }
                 }
@@ -340,7 +372,7 @@ private fun Feed(vm: FlowViewModel, posts: List<MediaPost>, onBack: () -> Unit, 
         if (!vm.immersive) Row(Modifier.fillMaxWidth().height(58.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back", Modifier.size(20.dp)) }
             Column(Modifier.weight(1f)) {
-                Text(current.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 12.sp)
+                Text(current.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 15.sp, fontWeight = FontWeight.Medium)
                 Text("/${current.board}/  #${current.thread}${if (current.localPath.isNotBlank()) "  / Offline" else ""}", fontFamily = FontFamily.Monospace,
                     fontSize = 9.sp, color = Gray, modifier = Modifier.clickable(onClickLabel = "Choose board", onClick = onBoards).padding(top = 5.dp))
             }
@@ -403,11 +435,9 @@ private fun Feed(vm: FlowViewModel, posts: List<MediaPost>, onBack: () -> Unit, 
                     }
                     Column(Modifier.align(Alignment.BottomEnd).padding(end = 13.dp, bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(15.dp)) {
                         if (p.video) Rail(if (muted) Icons.Outlined.VolumeOff else Icons.Outlined.VolumeUp, if (muted) "Unmute" else "Mute") { muted = !muted }
-                        Rail(if (fill) Icons.Outlined.FullscreenExit else Icons.Outlined.Fullscreen, if (fill) "Fit" else "Fill") { fill = !fill }
                         val saved = vm.saved.any { it.key == p.key }
                         Rail(if (saved) Icons.Outlined.Check else Icons.Outlined.Download, if (saved) "Saved" else "Save") { onSave(p) }
                         Rail(Icons.Outlined.ChatBubbleOutline, "Discussion") { onPost(p) }
-                        if (p.localPath.isNotBlank()) Rail(Icons.Outlined.DeleteOutline, "Delete") { onDelete(p) }
                     }
                 }
             }
@@ -422,9 +452,19 @@ private fun Feed(vm: FlowViewModel, posts: List<MediaPost>, onBack: () -> Unit, 
                 Text(current.caption.ifBlank { "${current.width} × ${current.height} / ${size(current.bytes)}" }, fontSize = 10.sp,
                     color = Gray, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
                 if (nextReady) Text("Next ready", color = Sage, fontSize = 9.sp, modifier = Modifier.padding(top = 4.dp))
-                Text("↑↓ files   ←→ threads", color = Gray, fontSize = 9.sp, modifier = Modifier.padding(top = 5.dp))
+
             }
             Text("${pager.settledPage + 1} / ${posts.size}", fontSize = 10.sp, color = Gray, modifier = Modifier.padding(start = 15.dp))
+            var showOptions by remember(current.key) { mutableStateOf(false) }
+            Box {
+                IconButton(onClick = { showOptions = true }) { Icon(Icons.Outlined.MoreHoriz, "Media options") }
+                DropdownMenu(expanded = showOptions, onDismissRequest = { showOptions = false }) {
+                    DropdownMenuItem(text = { Text(if (fill) "Fit to screen" else "Fill screen") },
+                        onClick = { fill = !fill; showOptions = false })
+                    if (current.localPath.isNotBlank()) DropdownMenuItem(text = { Text("Delete saved file") },
+                        onClick = { showOptions = false; onDelete(current) })
+                }
+            }
         }
     }
 }
