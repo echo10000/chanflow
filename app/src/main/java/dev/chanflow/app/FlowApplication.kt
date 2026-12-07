@@ -35,6 +35,11 @@ class FlowApplication : Application(), ImageLoaderFactory {
             .setUpstreamDataSourceFactory(DefaultDataSource.Factory(this, OkHttpDataSource.Factory(http)))
             .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
     }
+    override fun onCreate() {
+        super.onCreate()
+        WatchWorker.ensure(this)
+    }
+
     override fun newImageLoader() = ImageLoader.Builder(this).okHttpClient(http)
         .components {
             if (Build.VERSION.SDK_INT >= 28) add(ImageDecoderDecoder.Factory()) else add(GifDecoder.Factory())

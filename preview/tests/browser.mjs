@@ -12,7 +12,7 @@ const png=Buffer.from(await page.evaluate(()=>{const c=document.createElement('c
 let appended = false;
 const counts=new Map();
 function postsFor(thread){return Array.from({length:thread===70?40:(thread===42&&appended?5:4)},(_,i)=>({no:thread*1000+i+1,tim:100000+(thread-42)*100+i+1,ext:i<2?'.webm':'.png',filename:`fixture-${thread}-${i+1}`,w:320,h:180,fsize:i<2?video.length:png.length,com:`Post ${i+1}`,sub:i===0?`Thread ${thread}`:''}));}
-await page.route('**/api/**',route=>{const path=new URL(route.request().url()).pathname;let body;if(path.endsWith('boards.json'))body={boards:[{board:'w',title:'Playback fixtures',ws_board:1},{board:'g',title:'Technology',ws_board:1}]};else if(path.endsWith('catalog.json'))body=[{threads:Array.from({length:40},(_,i)=>({...postsFor(42+i)[0],no:42+i,images:42+i===70?39:3,replies:4}))}];else {
+await page.route('**/api/**',route=>{const path=new URL(route.request().url()).pathname;let body;if(path.endsWith('boards.json'))body={boards:[{board:'w',title:'Playback fixtures',ws_board:1},{board:'g',title:'Technology',ws_board:1}]};else if(path.endsWith('catalog.json'))body=[{threads:Array.from({length:40},(_,i)=>({...postsFor(42+i)[0],no:42+i,images:42+i===70?39:3,replies:4}))}];else if(path.endsWith('archive.json'))body={threads:[]};else {
   const posts=postsFor(Number(path.match(/thread\/(\d+)/)[1]));
   posts.push({no:99001,com:'<a href="#p42002">&gt;&gt;42002</a><br>Text-only reply'});
   body={posts};
@@ -71,8 +71,12 @@ try{
   assert.ok(await sameVideo.evaluate(v=>v===document.querySelector('#feed-video')));
   await page.getByRole('button',{name:'Discussion',exact:true}).click();
   await page.getByText('Text-only reply',{exact:false}).last().waitFor();
+  const beforeQuote=await page.locator('.discussion-list').evaluate(node=>node.scrollTop);
   await page.getByRole('button',{name:'>>42002',exact:true}).click();
   assert.equal(await page.locator('.discussion-list article').count(),5);
+  await page.locator('#quote-preview').waitFor();
+  assert.match(await page.locator('#quote-preview').innerText(),/>>42002/);
+  assert.equal(await page.locator('.discussion-list').evaluate(node=>node.scrollTop),beforeQuote);
   await page.getByRole('button',{name:'Close dialog'}).click();
   await saveThread(4);await page.getByRole('button',{name:'Library',exact:false}).first().click();await waitSaved(4);
   await mkdir('preview/test-results',{recursive:true});await page.screenshot({path:'preview/test-results/thread-folders-desktop.png',scale:'css'});

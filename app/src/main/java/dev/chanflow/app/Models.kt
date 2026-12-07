@@ -5,7 +5,8 @@ import java.net.URI
 
 data class Board(val id: String, val title: String, val safe: Boolean)
 data class ThreadCard(val board: String, val id: Long, val title: String, val caption: String,
-                      val thumbnail: String?, val replies: Int, val images: Int)
+                      val thumbnail: String?, val replies: Int, val images: Int,
+                      val thumbWidth: Int = 0, val thumbHeight: Int = 0)
 
 data class MediaPost(
     val board: String, val thread: Long, val post: Long, val timestamp: Long,
