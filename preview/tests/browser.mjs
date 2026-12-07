@@ -71,8 +71,12 @@ try{
   assert.ok(await sameVideo.evaluate(v=>v===document.querySelector('#feed-video')));
   await page.getByRole('button',{name:'Discussion',exact:true}).click();
   await page.getByText('Text-only reply',{exact:false}).last().waitFor();
+  const beforeQuote=await page.locator('.discussion-list').evaluate(node=>node.scrollTop);
   await page.getByRole('button',{name:'>>42002',exact:true}).click();
   assert.equal(await page.locator('.discussion-list article').count(),5);
+  await page.locator('#quote-preview').waitFor();
+  assert.match(await page.locator('#quote-preview').innerText(),/>>42002/);
+  assert.equal(await page.locator('.discussion-list').evaluate(node=>node.scrollTop),beforeQuote);
   await page.getByRole('button',{name:'Close dialog'}).click();
   await saveThread(4);await page.getByRole('button',{name:'Library',exact:false}).first().click();await waitSaved(4);
   await mkdir('preview/test-results',{recursive:true});await page.screenshot({path:'preview/test-results/thread-folders-desktop.png',scale:'css'});

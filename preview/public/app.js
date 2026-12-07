@@ -226,12 +226,15 @@ function showGrid(){
   $('#save-grid')?.addEventListener('click',()=>{const posts=media.filter(p=>state.gridSelected.has(key(p)));savePosts(posts);state.gridPick=false;state.gridSelected.clear();$('#dialog').close();});
   $('#dialog').querySelectorAll('.grid-tile').forEach(tile=>{let timer;tile.onpointerdown=()=>{timer=setTimeout(()=>{state.gridPick=true;state.gridSelected.add(key(media[+tile.dataset.index]));showGrid();},450);};tile.onpointerup=()=>clearTimeout(timer);tile.onclick=()=>{const item=media[+tile.dataset.index];if(state.gridPick){state.gridSelected.has(key(item))?state.gridSelected.delete(key(item)):state.gridSelected.add(key(item));showGrid();}else{state.index=+tile.dataset.index;$('#dialog').close();renderFeed();}};});
 }
-function showQuotePreview(rows,id){
+const quoteStack=[];
+function showQuotePreview(rows,id,nested=false){
+  if(!nested) quoteStack.length=0;
+  if(quoteStack[quoteStack.length-1]!==id) quoteStack.push(id);
   const row=rows.find(item=>item.id===id);const op=rows[0]?.id;const replies=rows.filter(item=>item.quotes.includes(id));
   let node=$('#quote-preview');if(!node){$('#dialog-content').insertAdjacentHTML('beforeend','<aside id="quote-preview" class="quote-preview"></aside>');node=$('#quote-preview');}
-  node.innerHTML=`<strong>${id===op?'OP · ':''}>>${id}</strong>${row?.thumb?`<img src="${row.thumb}" alt="">`:''}${row?`<p>${escape(row.body)}</p>`:'<p>This post is unavailable. It may have been deleted.</p>'}${(row?.quotes||[]).map(q=>`<button data-quote="${q}">${q===op?'>>'+q+' · OP':'>>'+q}</button>`).join('')}${(row?.cross||[]).map(link=>`<em>Cross-thread ${escape(link)}</em>`).join('')}${replies.length?`<p>Replies: ${replies.map(item=>'>>'+item.id).join(' ')}</p>`:''}<button id="close-preview">Close preview</button>`;
-  node.querySelectorAll('[data-quote]').forEach(button=>button.onclick=()=>showQuotePreview(rows,Number(button.dataset.quote)));
-  $('#close-preview').onclick=()=>node.remove();
+  node.innerHTML=`<strong>${id===op?'OP · ':''}>>${id}</strong>${row?.thumb?`<img src="${row.thumb}" alt="">`:''}${row?`<p>${escape(row.body)||'This post has no text.'}</p>`:'<p>This post is unavailable. It may have been deleted.</p>'}${(row?.quotes||[]).map(q=>`<button type="button" data-quote="${q}">${q===op?'>>'+q+' · OP':'>>'+q}</button>`).join('')}${(row?.cross||[]).map(link=>`<em>Cross-thread ${escape(link)}</em>`).join('')}<p>Replies: ${replies.length?replies.map(item=>'>>'+item.id).join(' '):'none'}</p><button type="button" id="back-preview">${quoteStack.length>1?'Back':'Close preview'}</button>`;
+  node.querySelectorAll('[data-quote]').forEach(button=>button.onclick=event=>{event.stopPropagation();showQuotePreview(rows,Number(button.dataset.quote),true);});
+  $('#back-preview').onclick=()=>{quoteStack.pop();if(!quoteStack.length)node.remove();else showQuotePreview(rows,quoteStack.pop(),true);};
 }
 function applyTheme(choice){state.theme=choice;localStorage.setItem('theme',choice);const systemDark=matchMedia('(prefers-color-scheme: dark)').matches;const resolved=choice==='system'?(systemDark?'dark':'light'):choice;document.documentElement.dataset.theme=resolved;document.documentElement.style.colorScheme=resolved==='light'?'light':'dark';}
 function showSettings(){dialog(`<h2>Settings</h2><p>Appearance</p><div class="theme-options">${['dark','Dark','amoled','Black','light','Light','system','System'].reduce((html,item,i,all)=>i%2?html+`<button data-theme="${all[i-1]}" ${state.theme===all[i-1]?'aria-pressed="true"':''}>${item}</button>`:html,'')}</div><p>Autoplay is off until you turn it on. It advances after a file ends and can continue into the next thread.</p><label class="adult-option"><input type="checkbox" id="autoplay-setting" ${state.autoplay?'checked':''}>Autoplay files</label><label class="adult-option"><input type="checkbox" id="autoplay-threads" ${state.autoplayThreads?'checked':''}>Continue to the next thread</label><div class="dialog-actions"><button class="secondary" id="close-settings">Close</button></div>`);
@@ -357,12 +360,15 @@ async function discussion(board,thread,focus=null,loaded=null) {
       for(const row of visible) {
         const article=document.createElement('article');
         article.id='discussion-'+row.id;
-        article.innerHTML='<small>'+escape(row.name)+' · #'+Number(row.id)+'</small><p>'+escape(row.body)+'</p>';
+        article.innerHTML='<small>'+escape(row.name)+' · #'+Number(row.id)+(row.id===rows[0]?.id?' · OP':'')+'</small><p>'+escape(row.body)+'</p>';
+        const replied=rows.filter(item=>item.quotes.includes(row.id)).map(item=>item.id);
+        if(replied.length){const line=document.createElement('p');line.className='reply-line';line.textContent='Replies: '+replied.map(id=>'>>'+id).join(' ');article.append(line);}
+        for(const linkText of row.cross||[]){const note=document.createElement('em');note.textContent='Cross-thread '+linkText;article.append(note);}
         for(const quote of row.quotes) {
           const link=document.createElement('button');
-          link.textContent='>>'+quote;
-          link.disabled=!ids.has(quote);
-          link.onclick=()=>{const y=list.scrollTop;draw(true);showQuotePreview(rows,quote);const again=panel.querySelector('.discussion-list');if(again)again.scrollTop=y;};
+          link.textContent='>>'+quote+(quote===rows[0]?.id?' · OP':'');
+          link.onmouseenter=()=>showQuotePreview(rows,quote);
+          link.onclick=()=>{const y=panel.querySelector('.discussion-list')?.scrollTop||0;draw(true);showQuotePreview(rows,quote);const again=panel.querySelector('.discussion-list');if(again)again.scrollTop=y;};
           article.append(link);
         }
         list.append(article);
