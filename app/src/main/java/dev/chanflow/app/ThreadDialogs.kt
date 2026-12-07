@@ -119,11 +119,11 @@ internal fun DiscussionDialog(vm: FlowViewModel, target: DiscussionTarget, close
                                 TextButton(onClick = { preview = preview + nested }) { Text(if (nested == op) ">>$nested  · OP" else ">>$nested") }
                             }
                             quoted.cross.forEach { link -> Text("Cross-thread $link", color = Gray, fontSize = 13.sp) }
-                            val replies = posts.filter { id in it.quotes }.map { it.id }
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(if (replies.isEmpty()) "Replies: none" else "Replies:", color = Sage, fontSize = 13.sp)
-                                replies.forEach { reply -> TextButton(onClick = { preview = preview + reply }, contentPadding = PaddingValues(horizontal = 6.dp)) { Text(">>$reply") } }
-                            }
+                        }
+                        val replies = posts.filter { id in it.quotes }.map { it.id }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(if (replies.isEmpty()) "Replies: none" else "Replies:", color = Sage, fontSize = 13.sp)
+                            replies.forEach { reply -> TextButton(onClick = { preview = preview + reply }, contentPadding = PaddingValues(horizontal = 6.dp)) { Text(">>$reply") } }
                         }
                         TextButton(onClick = { preview = preview.dropLast(1) }) { Text(if (preview.size > 1) "Back" else "Close preview") }
                     }
