@@ -19,6 +19,24 @@ class LibraryUiTest {
             app.vault.record(post)
         }
         try {
+            val windowInsets = androidx.core.view.ViewCompat.getRootWindowInsets(compose.activity.window.decorView)
+            val topInset = windowInsets?.getInsetsIgnoringVisibility(
+                androidx.core.view.WindowInsetsCompat.Type.statusBars() or
+                    androidx.core.view.WindowInsetsCompat.Type.displayCutout() or
+                    androidx.core.view.WindowInsetsCompat.Type.captionBar()
+            )?.top ?: 0
+            val bottomInset = windowInsets?.getInsetsIgnoringVisibility(
+                androidx.core.view.WindowInsetsCompat.Type.navigationBars() or
+                    androidx.core.view.WindowInsetsCompat.Type.displayCutout() or
+                    androidx.core.view.WindowInsetsCompat.Type.captionBar() or
+                    androidx.core.view.WindowInsetsCompat.Type.tappableElement() or
+                    androidx.core.view.WindowInsetsCompat.Type.mandatorySystemGestures() or
+                    androidx.core.view.WindowInsetsCompat.Type.ime()
+            )?.bottom ?: 0
+            org.junit.Assert.assertTrue("Status bar or cutout inset was not reported", topInset > 0)
+            org.junit.Assert.assertTrue("Navigation or gesture inset was not reported", bottomInset > 0)
+            val exploreTop = compose.onNodeWithText("Explore").fetchSemanticsNode().boundsInRoot.top
+            org.junit.Assert.assertTrue("Catalog title overlaps the status bar or cutout (top=$exploreTop, inset=$topInset)", exploreTop >= topInset)
             compose.onNodeWithText("Library", useUnmergedTree = true).performClick()
             compose.waitUntil(10000) { compose.onAllNodesWithContentDescription("Open saved thread w_10001").fetchSemanticsNodes().isNotEmpty() }
             compose.onNodeWithContentDescription("Open saved thread w_10001").performClick()
@@ -26,6 +44,11 @@ class LibraryUiTest {
             compose.onNodeWithText("offline-ui-fixture.png").performClick()
             compose.onNodeWithContentDescription("offline-ui-fixture").assertIsDisplayed()
             compose.onNodeWithText("/w/  #10001  / Offline").assertIsDisplayed()
+            val titleTop = compose.onNodeWithText("/w/  #10001  / Offline").fetchSemanticsNode().boundsInRoot.top
+            val fileBottom = compose.onNodeWithText("offline-ui-fixture.png").fetchSemanticsNode().boundsInRoot.bottom
+            val rootHeight = compose.onRoot().fetchSemanticsNode().boundsInRoot.height
+            org.junit.Assert.assertTrue("Viewer title overlaps the status bar or cutout (top=$titleTop, inset=$topInset)", titleTop >= topInset)
+            org.junit.Assert.assertTrue("Filename overlaps the navigation or gesture bar (bottom=$fileBottom, limit=${rootHeight - bottomInset})", fileBottom <= rootHeight - bottomInset + 1f)
             val automation = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().uiAutomation
             automation.executeShellCommand("screencap -p /data/local/tmp/chanflow-qa.png").use { descriptor ->
                 java.io.FileInputStream(descriptor.fileDescriptor).use { it.readBytes() }

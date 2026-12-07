@@ -49,7 +49,7 @@ internal fun unlockChanFlow(activity: FragmentActivity, onSuccess: () -> Unit, o
 @Composable
 internal fun LockScreen(onUnlock: () -> Unit, onUnavailable: () -> Unit) {
     val activity = androidx.activity.compose.LocalActivity.current as? FragmentActivity
-    Column(Modifier.fillMaxSize().padding(32.dp), Arrangement.Center, Alignment.CenterHorizontally) {
+    Column(Modifier.fillMaxSize().safeControls().padding(32.dp), Arrangement.Center, Alignment.CenterHorizontally) {
         Text("ChanFlow is locked", style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center)
         Text("Confirm it's you with biometrics or your device PIN. Saved files are not deleted if you can't unlock.", color = Gray, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 12.dp, bottom = 24.dp))
         Button(onClick = { if (activity != null) unlockChanFlow(activity, onUnlock, onUnavailable) else onUnavailable() }) { Text("Unlock") }

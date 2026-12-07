@@ -65,7 +65,7 @@ internal fun DiscussionDialog(vm: FlowViewModel, target: DiscussionTarget, close
         jump = null
     }
     ModalBottomSheet(onDismissRequest = close, containerColor = SurfaceRaised, dragHandle = { BottomSheetDefaults.DragHandle(color = Gray) }) {
-        Column(Modifier.fillMaxWidth().fillMaxHeight(.88f).padding(horizontal = 20.dp)) {
+        Column(Modifier.fillMaxWidth().fillMaxHeight(.88f).safeBottom().padding(horizontal = 20.dp)) {
             Text("Discussion", style = MaterialTheme.typography.headlineSmall)
             Text("/${target.board}/  #${target.thread}", color = Gray, fontFamily = FontFamily.Monospace, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp, bottom = 12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

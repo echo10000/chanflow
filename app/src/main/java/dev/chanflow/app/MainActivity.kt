@@ -148,11 +148,11 @@ private fun FlowUi(vm: FlowViewModel = viewModel()) {
     fun save(items: List<MediaPost>) { (context as? MainActivity)?.askNotifications(); vm.save(items) }
     BackHandler(enabled = vm.feed != null) { vm.navigate(vm.tab) }
     Scaffold(containerColor = Ink, contentWindowInsets = WindowInsets(0, 0, 0, 0), snackbarHost = {
-        SnackbarHost(snack) { data ->
+        SnackbarHost(snack, Modifier.safeBottom()) { data ->
             Snackbar(snackbarData = data, containerColor = Masthead, contentColor = PaperInk, actionColor = SageInk, shape = RoundedCornerShape(14.dp))
         }
     }, topBar = {
-        if (vm.feed == null) Column(Modifier.fillMaxWidth().statusBarsPadding()) {
+        if (vm.feed == null) Column(Modifier.fillMaxWidth().safeTop()) {
             Row(Modifier.fillMaxWidth().height(64.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("chanflow", style = MaterialTheme.typography.titleLarge, letterSpacing = (-0.8).sp,
                     modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { vm.navigate("browse") }.padding(horizontal = 8.dp, vertical = 8.dp))
@@ -166,15 +166,16 @@ private fun FlowUi(vm: FlowViewModel = viewModel()) {
             HorizontalDivider(color = Line)
         }
     }) { inset ->
-        Column(Modifier.fillMaxSize().padding(inset).then(if (vm.feed != null && !vm.immersive) Modifier.statusBarsPadding() else Modifier).navigationBarsPadding()) {
+        Column(Modifier.fillMaxSize().padding(inset)) {
             val media = vm.feed
             if (media != null) {
                 Feed(vm, media, onBack = { vm.navigate(vm.tab) }, onSave = { save(listOf(it)) },
                     onSaveThread = { saveBatch = media }, onPost = { vm.discussion = DiscussionTarget(it.board, it.thread, it.post) },
                     onDelete = { deletion = listOf(it) to false }, onBoards = { boards = true })
-            } else if (vm.tab == "saved") {
-                panes.SaveableStateProvider("library") { Library(vm, jobs, onDelete = { items, historyOnly -> deletion = items to historyOnly }) }
-            } else panes.SaveableStateProvider("board:${vm.board}") { Browse(vm, onBoards = { boards = true }) }
+            } else Column(Modifier.fillMaxSize().safeBottom()) {
+                if (vm.tab == "saved") panes.SaveableStateProvider("library") { Library(vm, jobs, onDelete = { items, historyOnly -> deletion = items to historyOnly }) }
+                else panes.SaveableStateProvider("board:${vm.board}") { Browse(vm, onBoards = { boards = true }) }
+            }
         }
     }
     if (boards) BoardDialog(vm, onClose = { boards = false })
@@ -529,9 +530,9 @@ private fun Feed(vm: FlowViewModel, posts: List<MediaPost>, onBack: () -> Unit, 
         onDispose { if (resume) player.play() }
     }
     BackHandler(enabled = vm.immersive) { vm.immersive = false }
-    if (vm.immersive) ImmersiveBars()
+    if (vm.immersive || !chrome) ImmersiveBars()
     Column(Modifier.fillMaxSize()) {
-        if (!vm.immersive && chrome) {
+        if (!vm.immersive && chrome) Column(Modifier.safeTop()) {
             Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") }
                 Column(Modifier.weight(1f).padding(end = 4.dp)) {
@@ -639,7 +640,7 @@ private fun Feed(vm: FlowViewModel, posts: List<MediaPost>, onBack: () -> Unit, 
                     contentScale = if (fill) ContentScale.Crop else ContentScale.Fit, modifier = Modifier.fillMaxSize(),
                     onSuccess = { imageLoaded = true }, onError = { if (imageError) thumbnailError = true; imageError = true })
                 if (isActive && vm.immersive) {
-                    IconButton(onClick = { vm.immersive = false }, modifier = Modifier.align(Alignment.TopEnd).safeDrawingPadding().padding(8.dp).clip(CircleShape).background(Color.Black.copy(alpha = .6f))) {
+                    IconButton(onClick = { vm.immersive = false }, modifier = Modifier.align(Alignment.TopEnd).safeTop().padding(8.dp).clip(CircleShape).background(Color.Black.copy(alpha = .6f))) {
                         Icon(Icons.Outlined.Close, "Exit fullscreen", tint = Color.White)
                     }
                 }
@@ -657,7 +658,7 @@ private fun Feed(vm: FlowViewModel, posts: List<MediaPost>, onBack: () -> Unit, 
                         Text("This image could not be opened. It may have expired.", fontSize = 14.sp, textAlign = TextAlign.Center, lineHeight = 20.sp)
                         TextButton(onClick = { imageError = false; thumbnailError = false; imageLoaded = false }) { Text("Retry image") }
                     }
-                    if (chrome) Column(Modifier.align(Alignment.BottomEnd).padding(end = 12.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    if (chrome) Column(Modifier.align(Alignment.BottomEnd).windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.End)).padding(end = 12.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                         if (p.video) Rail(if (muted) Icons.AutoMirrored.Outlined.VolumeOff else Icons.AutoMirrored.Outlined.VolumeUp, if (muted) "Unmute" else "Mute") { muted = !muted }
                         val saved = vm.saved.any { it.key == p.key }
                         Rail(if (saved) Icons.Outlined.Check else Icons.Outlined.Download, if (saved) "Saved" else "Save") { onSave(p) }
@@ -677,7 +678,7 @@ private fun Feed(vm: FlowViewModel, posts: List<MediaPost>, onBack: () -> Unit, 
         })
         }
         }
-        if (!vm.immersive) {
+        if (!vm.immersive) Column(Modifier.safeBottom()) {
         if (current.video) key(current.key) { VideoTimeline(player) }
         HorizontalDivider(color = Line)
         Row(Modifier.fillMaxWidth().heightIn(min = 84.dp).padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -705,17 +706,17 @@ private fun Feed(vm: FlowViewModel, posts: List<MediaPost>, onBack: () -> Unit, 
                 }
             }
         }
-        }
-        if (!vm.gestureHintSeen && chrome && !vm.immersive) Surface(color = SurfaceRaised, shape = RoundedCornerShape(16.dp), modifier = Modifier.padding(16.dp)) {
+        if (!vm.gestureHintSeen && chrome) Surface(color = SurfaceRaised, shape = RoundedCornerShape(16.dp), modifier = Modifier.padding(16.dp)) {
             Column(Modifier.padding(14.dp)) {
                 Text("Swipe up and down for files, sideways for threads. Double-tap the middle to save, the sides of a video to skip 10 seconds. Long-press for more.", color = Paper, fontSize = 13.sp, lineHeight = 18.sp)
                 TextButton(onClick = { vm.dismissGestureHint() }) { Text("Got it") }
             }
         }
+        }
     }
     if (quick) {
         ModalBottomSheet(onDismissRequest = { quick = false }, containerColor = SurfaceRaised) {
-            Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
+            Column(Modifier.safeBottom().padding(horizontal = 20.dp, vertical = 8.dp)) {
                 Text("Quick actions", style = MaterialTheme.typography.titleLarge)
                 TextButton(onClick = { confirmSave(current); quick = false }) { Text("Save file") }
                 TextButton(onClick = { onSaveThread(); quick = false }) { Text("Save thread") }
@@ -736,7 +737,7 @@ private fun Feed(vm: FlowViewModel, posts: List<MediaPost>, onBack: () -> Unit, 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun MediaGrid(posts: List<MediaPost>, picking: Boolean, picked: Set<String>, vm: FlowViewModel, onToggle: (String) -> Unit, onOpen: (Int) -> Unit, onStartPick: (String) -> Unit, onSave: () -> Unit) {
-    Column(Modifier.fillMaxSize().background(Ink)) {
+    Column(Modifier.fillMaxSize().background(Ink).windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))) {
         if (picking) Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("${picked.size} selected", modifier = Modifier.weight(1f))
             Button(onClick = onSave, enabled = picked.isNotEmpty()) { Text("Save selected") }
