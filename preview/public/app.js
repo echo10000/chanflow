@@ -90,8 +90,8 @@ function renderBrowse(error=''){
   const catalog=state.threads.filter(t=>!hiddenThreads.has(state.board+'_'+t.no));
   const b=state.boards.find(b=>b.board===state.board);
   main.innerHTML=`<header class="page-top board-masthead"><span class="board-stamp">/${escape(state.board)}/</span><div class="board-title"><h1>${escape(b?.title||`/${state.board}/`)}</h1><p>${state.threads.length?`${state.threads.length} active threads`:''}</p></div><div class="mast-actions"><button class="text-button" id="hidden-threads" ${hiddenThreads.size ? '' : 'hidden'}>Hidden threads</button><button class="text-button" id="refresh-board" aria-label="Refresh threads">${icon('refresh')}</button></div></header>
-    <div class="board-row">${shortBoards().map(b=>`<button class="board-chip ${b.board===state.board?'selected':''}" data-board="${b.board}"><strong>/${b.board}/</strong></button>`).join('')}<button class="board-chip" id="more-boards">${icon('plus')}</button></div>
-    <div class="section-heading"><h2>Latest threads</h2>${b?.ws_board?'<span class="safe">SFW</span>':''}<input class="thread-search" id="thread-search" placeholder="Filter threads…" aria-label="Filter threads"></div>
+    <div class="board-scroller"><div class="board-row">${shortBoards().map(b=>`<button class="board-chip ${b.board===state.board?'selected':''}" data-board="${b.board}"><strong>/${b.board}/</strong></button>`).join('')}</div><button class="board-chip" id="more-boards">${icon('plus')}</button></div>
+    <div class="section-heading"><h2>Latest threads</h2>${b?.ws_board?'<span class="safe">SFW</span>':''}<label class="search-field">${icon('search')}<input class="thread-search" id="thread-search" placeholder="Filter threads…" aria-label="Filter threads"></label></div>
     ${error?`<div class="error-message">${escape(error)} <button class="text-button" id="retry-board">Try again</button></div>`:state.loading?'<div class="loading-state"><span class="spinner"></span>Loading threads…</div>':!catalog.length?'<div class="empty-state"><h2>No threads to show</h2><p>Choose another board or refresh to try again.</p></div>':`<div class="thread-grid">${catalog.slice(0,state.limit).map(t=>{
       const title=plain(t.sub)||plain(t.com).split('\n')[0].slice(0,100)||`Thread #${t.no}`;
       const ratio=Math.min(2.1,Math.max(.65,(t.w||t.tn_w||240)/(t.h||t.tn_h||180)));
@@ -152,7 +152,7 @@ function renderFeed(){
     <button id="exit-clean" aria-label="Exit fullscreen">×</button><div class="feed-rail">${video?rail("expand","expand","Expand"):""}${video?rail('volume',state.muted?'mute':'volume',state.muted?'Unmute':'Mute'):''}${rail('save',saved?'check':'download',saved?'Saved':'Save',saved?'saved':'')}${rail('post','chat','Discussion')}</div></div>
     <footer class="feed-caption"><div class="caption-text"><h3>${escape(post.filename)}${escape(post.ext)}</h3><p>${escape(post.caption||`${post.width||post.w||'?'} × ${post.height||post.h||'?'} · ${bytes(post.fsize||post.blob?.size||0)}`)}</p><span class="next-status" id="next-status"></span></div><button class="icon-button" id="media-options" aria-label="Media options">${icon('more')}</button><div class="feed-position"><button id="prev-media" class="icon-button" aria-label="Previous media">${icon('up')}</button><span class="position-label">${state.index+1} / ${state.feed.media.length}</span><button id="next-media" class="icon-button" aria-label="Next media">${icon('down')}</button></div></footer><div class="feed-hint">Scroll or press ↑ ↓ to browse${video?' · Click video to pause':''}</div></section>`;
   $('#back-feed').onclick=()=>navigate(state.tab);$('#prev-media').onclick=()=>move(-1);$('#next-media').onclick=()=>move(1);$('#thread-actions').onclick=threadActions;
-  main.querySelector('.feed-header').insertAdjacentHTML('afterend','<div class="thread-navigation"><button class="text-button" id="prev-thread" aria-label="Previous thread">← Thread</button><span>↑↓ files / ←→ threads</span><button class="text-button" id="next-thread" aria-label="Next thread">Thread →</button></div>');
+  main.querySelector('.feed-header').insertAdjacentHTML('afterend','<div class="thread-navigation"><button class="text-button" id="prev-thread" aria-label="Previous thread">← Previous</button><span class="nav-hint">Up and down for files · Left and right for threads</span><button class="text-button" id="next-thread" aria-label="Next thread">Next →</button></div>');
   $('#prev-thread').onclick=()=>switchThread(-1);$('#next-thread').onclick=()=>switchThread(1);
   const boardLink=main.querySelector('.feed-header p');boardLink.textContent=`/${post.board}/ / ${post.blob?'Saved on this device':'Thread #'+post.thread}`;boardLink.setAttribute('role','button');boardLink.tabIndex=0;boardLink.setAttribute('aria-label','Choose board');boardLink.onclick=showBoards;boardLink.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();showBoards();}};
   if(!state.feed.offline&&!state.feed.history){const batch=document.createElement('button');batch.className='text-button batch-save';batch.setAttribute('aria-label','Save whole thread');batch.title='Save whole thread';batch.innerHTML=icon('download')+'<span>Save thread</span>';batch.onclick=threadActions;$('#thread-actions').before(batch);}
@@ -270,7 +270,7 @@ async function discussion(board,thread,focus=null,loaded=null) {
       if (video.isConnected && !document.hidden) video.play().catch(()=>{});
     }, {once:true});
   }
-  dialog('<h2>Discussion</h2><div id="discussion">Loading posts…</div>');
+  dialog(`<h2>Discussion</h2><p class="dialog-kicker">/${escape(board)}/ · #${Number(thread)}</p><div id="discussion">Loading posts…</div>`);
   const panel=$('#discussion');
   try {
     const posts=loaded || (await api(board+'/thread/'+thread+'.json')).posts;

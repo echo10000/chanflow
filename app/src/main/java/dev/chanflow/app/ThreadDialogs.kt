@@ -5,10 +5,16 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import kotlinx.coroutines.CancellationException
@@ -49,31 +55,47 @@ internal fun DiscussionDialog(vm: FlowViewModel, target: DiscussionTarget, close
         if (index >= 0) scroll.scrollToItem(index)
         jump = null
     }
-    ModalBottomSheet(onDismissRequest = close) {
-        Column(Modifier.fillMaxWidth().fillMaxHeight(.85f).padding(horizontal = 16.dp)) {
-            Text("Discussion", style = MaterialTheme.typography.titleLarge)
-            Row {
-                if (target.post != null) TextButton(onClick = { full = false }) { Text("Replies to post") }
-                TextButton(onClick = { full = true }) { Text("Full thread") }
-                TextButton(onClick = { refresh++ }) { Text("Refresh") }
+    ModalBottomSheet(onDismissRequest = close, containerColor = SurfaceRaised, dragHandle = { BottomSheetDefaults.DragHandle(color = Gray) }) {
+        Column(Modifier.fillMaxWidth().fillMaxHeight(.88f).padding(horizontal = 20.dp)) {
+            Text("Discussion", style = MaterialTheme.typography.headlineSmall)
+            Text("/${target.board}/  #${target.thread}", color = Gray, fontFamily = FontFamily.Monospace, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp, bottom = 12.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (target.post != null) DiscussionChip("Replies to post", !full) { full = false }
+                DiscussionChip("Full thread", full) { full = true }
+                TextButton(onClick = { refresh++ }, modifier = Modifier.heightIn(min = 40.dp)) { Text("Refresh") }
             }
-            error?.let { Text(it) }
-            if (posts.isEmpty() && error == null) CircularProgressIndicator()
-            if (!full && posts.isNotEmpty() && visible.none { it.id != target.post }) Text("No replies quote this post.")
-            LazyColumn(state = scroll) {
+            error?.let { Text(it, color = Danger, modifier = Modifier.padding(top = 12.dp)) }
+            if (posts.isEmpty() && error == null) Row(Modifier.padding(vertical = 28.dp), verticalAlignment = Alignment.CenterVertically) {
+                CircularProgressIndicator(Modifier.size(22.dp), color = Sage, strokeWidth = 2.dp)
+                Text("Loading discussion…", color = Gray, modifier = Modifier.padding(start = 12.dp))
+            }
+            if (!full && posts.isNotEmpty() && visible.none { it.id != target.post }) Text("No replies quote this post.", color = Gray, modifier = Modifier.padding(top = 16.dp))
+            LazyColumn(state = scroll, contentPadding = PaddingValues(top = 12.dp, bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 items(visible, key = { it.id }) { post ->
-                    Text("${post.name}  #${post.id}", color = Sage, modifier = Modifier.padding(top = 14.dp))
-                    Text(post.body)
-                    post.quotes.forEach { quote ->
-                        val exists = posts.any { it.id == quote }
-                        TextButton(enabled = exists, onClick = { full = true; jump = quote }) {
-                            Text(if (exists) "Go to >>$quote" else ">>$quote unavailable")
+                    Surface(color = androidx.compose.ui.graphics.Color(0xFF141513), shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(14.dp)) {
+                            Text("${post.name}  #${post.id}", color = Sage, fontWeight = FontWeight.Medium, fontSize = 13.sp)
+                            if (post.body.isNotBlank()) Text(post.body, color = Paper, fontSize = 15.sp, lineHeight = 22.sp, modifier = Modifier.padding(top = 8.dp))
+                            post.quotes.forEach { quote ->
+                                val exists = posts.any { it.id == quote }
+                                TextButton(enabled = exists, onClick = { full = true; jump = quote }, contentPadding = PaddingValues(horizontal = 0.dp)) {
+                                    Text(if (exists) "Go to >>$quote" else ">>$quote unavailable")
+                                }
+                            }
                         }
                     }
-                    HorizontalDivider()
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun DiscussionChip(label: String, selected: Boolean, onClick: () -> Unit) {
+    TextButton(onClick = onClick, shape = CircleShape, modifier = Modifier.heightIn(min = 40.dp),
+        colors = ButtonDefaults.textButtonColors(containerColor = if (selected) Sage else androidx.compose.ui.graphics.Color(0xFF242622),
+            contentColor = if (selected) SageInk else Gray)) {
+        Text(label, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
     }
 }
 
@@ -93,17 +115,18 @@ internal fun UpdateThreadDialog(vm: FlowViewModel, folder: SavedThread, close: (
     val liveKeys = media.orEmpty().mapTo(hashSetOf()) { it.key }
     val unavailable = folder.files.count { it.key !in liveKeys }
     val pending = missing.filter { restore || it.key !in excluded }
-    AlertDialog(onDismissRequest = close, title = { Text("Update saved thread") }, text = {
+    AlertDialog(onDismissRequest = close, containerColor = SurfaceRaised, title = { Text("Update saved thread", style = MaterialTheme.typography.headlineSmall) }, text = {
         Column {
-            Text(error ?: if (media == null) "Checking thread…" else "${folder.files.size} saved · ${missing.count { it.key !in excluded }} new · $unavailable unavailable online")
+            Text(error ?: if (media == null) "Checking thread…" else "${folder.files.size} saved · ${missing.count { it.key !in excluded }} new · $unavailable unavailable online",
+                style = MaterialTheme.typography.bodyMedium, color = if (error != null) Danger else Paper)
             if (missing.any { it.key in excluded }) {
-                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(checked = restore, onCheckedChange = { restore = it })
-                    Text("Restore previously deleted files")
+                    Text("Restore previously deleted files", fontSize = 14.sp)
                 }
             }
         }
     }, confirmButton = {
-        if (pending.isNotEmpty()) TextButton(onClick = { vm.save(pending); close() }) { Text(if (pending.size == 1) "Download 1 file" else "Download ${pending.size} files") }
+        if (pending.isNotEmpty()) Button(onClick = { vm.save(pending); close() }) { Text(if (pending.size == 1) "Download 1 file" else "Download ${pending.size} files") }
     }, dismissButton = { TextButton(onClick = close) { Text("Close") } })
 }

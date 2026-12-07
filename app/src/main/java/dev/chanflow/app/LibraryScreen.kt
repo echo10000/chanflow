@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.staggeredgrid.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
@@ -64,76 +65,93 @@ internal fun Library(vm: FlowViewModel, jobs: List<WorkInfo>, onDelete: (List<Me
     val files = source.filter { matches(it) && (recent || filter == "All" || (watched.containsKey(it.key) == (filter == "Watched"))) }
     val visible = if (root) visibleGroups.flatMap { it.files } else files
 
-    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
-        Row(Modifier.fillMaxWidth().padding(top = 24.dp, bottom = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+    Column(Modifier.fillMaxSize()) {
+        Column(Modifier.padding(horizontal = 16.dp)) {
+        Row(Modifier.fillMaxWidth().padding(top = 20.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("Library", fontFamily = FontFamily.Serif, fontSize = 32.sp, letterSpacing = (-1).sp)
-                Text("${groups.size} threads / ${vm.saved.size} files / ${size(vm.saved.sumOf { it.bytes })}", fontSize = 12.sp, color = Gray, modifier = Modifier.padding(top = 4.dp))
+                Text("Library", style = MaterialTheme.typography.headlineLarge)
+                Text("${groups.size} threads / ${vm.saved.size} files / ${size(vm.saved.sumOf { it.bytes })}", fontSize = 13.sp, color = Gray, modifier = Modifier.padding(top = 4.dp))
             }
-            if (folder != null) TextButton(onClick = { vm.openSaved(folder.files) }) {
-                Icon(Icons.Outlined.PlayArrow, null, Modifier.size(17.dp))
-                Text(if (folder.files.any { it.key in watched }) "Resume thread" else "Play thread", fontSize = 11.sp)
+            if (folder != null) FilledTonalButton(onClick = { vm.openSaved(folder.files) }) {
+                Icon(Icons.Outlined.PlayArrow, null, Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(if (folder.files.any { it.key in watched }) "Resume thread" else "Play thread")
             }
         }
         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
             listOf("Downloads", "Recently watched").forEachIndexed { index, label ->
                 SegmentedButton(selected = recent == (index == 1), shape = SegmentedButtonDefaults.itemShape(index, 2),
+                    colors = SegmentedButtonDefaults.colors(activeContainerColor = Sage, activeContentColor = SageInk, activeBorderColor = Sage,
+                        inactiveContainerColor = Color.Transparent, inactiveContentColor = Gray, inactiveBorderColor = Line),
                     onClick = { recent = index == 1; if (!recent) up(); selected = emptySet(); selecting = false },
                     icon = {}) { Text(label, fontSize = 14.sp) }
             }
         }
         if (folder != null) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = ::up, contentPadding = PaddingValues(0.dp)) {
-                    Icon(Icons.AutoMirrored.Outlined.ArrowBack, null, Modifier.size(14.dp)); Text(" All threads", fontSize = 11.sp)
+            Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = ::up, modifier = Modifier.heightIn(min = 48.dp)) {
+                    Icon(Icons.AutoMirrored.Outlined.ArrowBack, null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("All threads", fontSize = 14.sp)
                 }
                 Spacer(Modifier.weight(1f))
-                TextButton(onClick = { updating = folder }) { Text("Update thread", fontSize = 11.sp) }
-                IconButton(onClick = { onDelete(folder.files, false) }) { Icon(Icons.Outlined.DeleteOutline, "Delete saved thread ${folder.key}", Modifier.size(18.dp), tint = Gray) }
+                TextButton(onClick = { updating = folder }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Update thread", fontSize = 14.sp) }
+                IconButton(onClick = { onDelete(folder.files, false) }) { Icon(Icons.Outlined.DeleteOutline, "Delete saved thread ${folder.key}", tint = Danger) }
             }
-            Text(folder.title, fontSize = 17.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text("/${folder.board}/  #${folder.thread} / ${folder.files.size} files / ${size(folder.bytes)}", color = Gray, fontSize = 10.sp, modifier = Modifier.padding(top = 6.dp))
+            Text(folder.title, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text("/${folder.board}/  #${folder.thread} / ${folder.files.size} files / ${size(folder.bytes)}", color = Gray, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp, bottom = 4.dp))
         }
         if (source.isNotEmpty()) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(if (root) "Saved threads" else if (recent) "Watch history" else "Saved files",
-                fontWeight = FontWeight.Medium, fontSize = 16.sp, modifier = Modifier.weight(1f))
-            TextButton(onClick = { toolsOpen = !toolsOpen }) {
+                style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            TextButton(onClick = { toolsOpen = !toolsOpen }, modifier = Modifier.heightIn(min = 48.dp),
+                colors = ButtonDefaults.textButtonColors(contentColor = if (toolsOpen) Sage else Paper)) {
                 Text(if (toolsOpen) "Close filters" else if (query.isNotBlank() || (!recent && filter != "All") || selecting || (root && oldest)) "Filters •" else "Filter & select")
             }
         }
         if (toolsOpen && source.isNotEmpty()) {
-            TextField(value = query, onValueChange = { queries = queries + (scope to it) },
-                placeholder = { Text(if (root) "Search saved threads…" else "Search files…", fontSize = 12.sp) },
-                modifier = Modifier.fillMaxWidth(), singleLine = true,
-                colors = TextFieldDefaults.colors(unfocusedContainerColor = Ink, focusedContainerColor = Ink, unfocusedIndicatorColor = Color.Transparent))
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                TextButton(onClick = { selecting = !selecting; selected = emptySet() }, contentPadding = PaddingValues(0.dp)) {
-                    Text(if (selecting) "Done" else if (root) "Select threads" else "Select files", fontSize = 11.sp)
+            OutlinedTextField(value = query, onValueChange = { queries = queries + (scope to it) },
+                placeholder = { Text(if (root) "Search saved threads…" else "Search files…") },
+                leadingIcon = { Icon(Icons.Outlined.Search, null, tint = Gray) },
+                modifier = Modifier.fillMaxWidth(), singleLine = true, shape = RoundedCornerShape(12.dp),
+                colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Sage, unfocusedBorderColor = Line,
+                    focusedContainerColor = SurfaceRaised, unfocusedContainerColor = SurfaceRaised, cursorColor = Sage,
+                    focusedTextColor = Paper, unfocusedTextColor = Paper))
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                TextButton(onClick = { selecting = !selecting; selected = emptySet() }, modifier = Modifier.heightIn(min = 48.dp)) {
+                    Text(if (selecting) "Done" else if (root) "Select threads" else "Select files", fontSize = 14.sp)
                 }
                 if (selecting) {
-                    TextButton(onClick = { selected = if (visible.isNotEmpty() && visible.all { it.key in selected }) emptySet() else visible.map { it.key }.toSet() }) { Text("Select visible", fontSize = 10.sp) }
+                    TextButton(onClick = { selected = if (visible.isNotEmpty() && visible.all { it.key in selected }) emptySet() else visible.map { it.key }.toSet() },
+                        modifier = Modifier.heightIn(min = 48.dp)) { Text("Select visible", fontSize = 13.sp) }
                     Spacer(Modifier.weight(1f))
-                    TextButton(enabled = selected.isNotEmpty(), onClick = { onDelete(vm.saved.filter { it.key in selected }.takeUnless { recent } ?: source.filter { it.key in selected }, recent); selected = emptySet(); selecting = false }) {
-                        Text("Delete (${if (root) visibleGroups.count { it.files.all { p -> p.key in selected } } else selected.size})", fontSize = 11.sp, color = Color(0xffd6a58e))
+                    TextButton(enabled = selected.isNotEmpty(), modifier = Modifier.heightIn(min = 48.dp),
+                        onClick = { onDelete(vm.saved.filter { it.key in selected }.takeUnless { recent } ?: source.filter { it.key in selected }, recent); selected = emptySet(); selecting = false }) {
+                        Text("Delete (${if (root) visibleGroups.count { it.files.all { p -> p.key in selected } } else selected.size})", fontSize = 13.sp, color = Danger)
                     }
                 } else {
-                    if (root) TextButton(onClick = { oldest = !oldest }) { Text(if (oldest) "Oldest threads" else "Newest threads", fontSize = 11.sp) }
+                    if (root) TextButton(onClick = { oldest = !oldest }, modifier = Modifier.heightIn(min = 48.dp)) { Text(if (oldest) "Oldest threads" else "Newest threads", fontSize = 13.sp) }
                     Spacer(Modifier.weight(1f))
-                    if (recent) TextButton(onClick = { onDelete(source, true) }, enabled = source.isNotEmpty()) { Text("Clear history", fontSize = 11.sp, color = Gray) }
+                    if (recent) TextButton(onClick = { onDelete(source, true) }, enabled = source.isNotEmpty(), modifier = Modifier.heightIn(min = 48.dp)) { Text("Clear history", fontSize = 13.sp, color = Gray) }
                 }
             }
-            if (!recent && !selecting) Row(horizontalArrangement = Arrangement.spacedBy(24.dp), modifier = Modifier.padding(bottom = 16.dp)) {
-                listOf("All", "Unwatched", "Watched").forEach { label -> Text(label, color = if (filter == label) Sage else Gray, fontSize = 11.sp,
-                    modifier = Modifier.clickable { filter = label }.padding(vertical = 6.dp)) }
+            if (!recent && !selecting) Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(bottom = 12.dp)) {
+                listOf("All", "Unwatched", "Watched").forEach { label ->
+                    FilterChip(selected = filter == label, onClick = { filter = label }, label = { Text(label) },
+                        colors = FilterChipDefaults.filterChipColors(selectedContainerColor = Sage, selectedLabelColor = SageInk, labelColor = Gray, containerColor = Color.Transparent))
+                }
             }
         }
         DownloadStatus(jobs, vm)
+        }
+        Box(Modifier.weight(1f).fillMaxWidth()) {
         if (visible.isEmpty()) Empty(if (recent) "Media you watch will appear here with its resume position."
             else if (vm.saved.isEmpty()) "Save a file or a whole thread. Your downloads will be organized here by thread." else "Nothing matches this filter.",
-            if (!recent && vm.saved.isEmpty()) "Explore threads" else null) { vm.navigate("browse") }
-        else if (root) LazyVerticalStaggeredGrid(columns = StaggeredGridCells.Adaptive(155.dp), state = foldersScroll,
-            horizontalArrangement = Arrangement.spacedBy(12.dp), verticalItemSpacing = 22.dp, contentPadding = PaddingValues(bottom = 24.dp),
-            modifier = Modifier.semantics { contentDescription = "Saved threads" }) {
+            if (!recent && vm.saved.isEmpty()) "Explore threads" else null,
+            icon = if (recent) Icons.Outlined.History else if (vm.saved.isEmpty()) Icons.Outlined.BookmarkBorder else Icons.Outlined.SearchOff) { vm.navigate("browse") }
+        else if (root) LazyVerticalStaggeredGrid(columns = StaggeredGridCells.Adaptive(168.dp), state = foldersScroll,
+            horizontalArrangement = Arrangement.spacedBy(14.dp), verticalItemSpacing = 20.dp, contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 28.dp),
+            modifier = Modifier.fillMaxSize().semantics { contentDescription = "Saved threads" }) {
             items(visibleGroups, key = { it.key }) { group ->
                 SavedThreadCard(group, group.files.count { it.key in watched }, selecting, group.files.all { it.key in selected },
                     onClick = {
@@ -143,28 +161,31 @@ internal fun Library(vm: FlowViewModel, jobs: List<WorkInfo>, onDelete: (List<Me
             }
         } else fileStates.SaveableStateProvider(scope) {
             val scroll = rememberLazyStaggeredGridState()
-            LazyVerticalStaggeredGrid(columns = StaggeredGridCells.Adaptive(155.dp), state = scroll,
-                horizontalArrangement = Arrangement.spacedBy(12.dp), verticalItemSpacing = 20.dp, contentPadding = PaddingValues(bottom = 20.dp),
-                modifier = Modifier.semantics { contentDescription = "Saved files" }) {
+            LazyVerticalStaggeredGrid(columns = StaggeredGridCells.Adaptive(160.dp), state = scroll,
+                horizontalArrangement = Arrangement.spacedBy(14.dp), verticalItemSpacing = 18.dp,
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 28.dp),
+                modifier = Modifier.fillMaxSize().semantics { contentDescription = "Saved files" }) {
                 items(files, key = { it.key }) { p ->
                     Column(Modifier.clickable {
                         if (selecting) selected = if (p.key in selected) selected - p.key else selected + p.key
                         else if (recent) vm.openHistory(p)
                         else vm.openSaved(folder!!.files, folder.files.indexOfFirst { it.key == p.key })
                     }) {
-                        Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(2.dp)).background(Color(0xff22221e))) {
-                            AsyncImage(model = if (p.localPath.isNotBlank()) File(p.localPath) else p.thumbnail, contentDescription = null,
+                        Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color(0xFF1A1C18))) {
+                            AsyncImage(model = if (p.localPath.isNotBlank()) File(p.localPath) else p.thumbnail, contentDescription = p.filename,
                                 contentScale = ContentScale.Crop, modifier = Modifier.fillMaxWidth().aspectRatio((p.width.toFloat() / p.height.coerceAtLeast(1)).coerceIn(.7f, 1.8f)))
-                            if (selecting) Checkbox(checked = p.key in selected, onCheckedChange = null, modifier = Modifier.align(Alignment.TopStart))
-                            if (p.video) Icon(Icons.Outlined.PlayArrow, null, tint = Paper, modifier = Modifier.align(Alignment.BottomEnd).padding(7.dp).size(18.dp))
+                            if (selecting) Checkbox(checked = p.key in selected, onCheckedChange = null, modifier = Modifier.align(Alignment.TopStart).padding(4.dp))
+                            if (p.video) Icon(Icons.Outlined.PlayArrow, "Video", tint = Paper,
+                                modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp).size(28.dp).background(Color(0xCC111210), CircleShape).padding(4.dp))
                             watched[p.key]?.let { h -> if (h.duration > 0) LinearProgressIndicator(progress = { (h.position.toFloat() / h.duration).coerceIn(0f, 1f) },
-                                modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(2.dp), color = Sage, trackColor = Line) }
+                                modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(3.dp), color = Sage, trackColor = Line) }
                         }
-                        Text(p.filename + p.extension, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 11.sp, modifier = Modifier.padding(top = 8.dp, bottom = 4.dp))
-                        Text("/${p.board}/  ${if (p.localPath.isNotBlank()) "Offline" else "Stream"}${if (p.key in watched) "  / Watched" else ""}", fontSize = 9.sp, color = Gray)
+                        Text(p.filename + p.extension, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 13.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 8.dp, bottom = 2.dp))
+                        Text("/${p.board}/  ${if (p.localPath.isNotBlank()) "Offline" else "Stream"}${if (p.key in watched) "  / Watched" else ""}", fontSize = 12.sp, color = Gray)
                     }
                 }
             }
+        }
         }
     }
 }
@@ -172,7 +193,7 @@ internal fun Library(vm: FlowViewModel, jobs: List<WorkInfo>, onDelete: (List<Me
 @Composable
 private fun SavedThreadCard(group: SavedThread, watched: Int, selecting: Boolean, selected: Boolean, onClick: () -> Unit, onDelete: () -> Unit) {
     Column(Modifier.clickable(onClick = onClick).semantics { contentDescription = "Open saved thread ${group.key}" }) {
-        Box(Modifier.fillMaxWidth().height(150.dp).clip(RoundedCornerShape(8.dp)).background(Color(0xff22221e))) {
+        Box(Modifier.fillMaxWidth().height(168.dp).clip(RoundedCornerShape(14.dp)).background(Color(0xFF1A1C18))) {
             val covers = group.files.take(4)
             Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                 for (column in 0 until if (covers.size == 1) 1 else 2) Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -182,15 +203,16 @@ private fun SavedThreadCard(group: SavedThread, watched: Int, selecting: Boolean
                     }
                 }
             }
-            if (selecting) Checkbox(checked = selected, onCheckedChange = null, modifier = Modifier.align(Alignment.TopStart))
+            Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(52.dp).background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color.Transparent, Color(0xCC111210)))))
+            if (selecting) Checkbox(checked = selected, onCheckedChange = null, modifier = Modifier.align(Alignment.TopStart).padding(4.dp))
             else IconButton(onClick = onDelete, modifier = Modifier.align(Alignment.TopEnd)) {
-                Icon(Icons.Outlined.DeleteOutline, "Delete saved thread ${group.key}", Modifier.size(17.dp).background(Color(0xcc111111)).padding(2.dp))
+                Icon(Icons.Outlined.DeleteOutline, "Delete saved thread ${group.key}", Modifier.size(18.dp).background(Color(0xCC111210), CircleShape).padding(6.dp), tint = Paper)
             }
-            Text("${group.files.size} files", color = Paper, fontSize = 10.sp,
-                modifier = Modifier.align(Alignment.BottomEnd).padding(6.dp).background(Color(0xdd111111)).padding(5.dp))
+            Text("${group.files.size} files", color = Paper, fontSize = 12.sp,
+                modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp).background(Color(0xE6121210), CircleShape).padding(horizontal = 10.dp, vertical = 4.dp))
         }
-        Text(group.title, fontWeight = FontWeight.Medium, fontSize = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 19.sp, modifier = Modifier.padding(top = 9.dp, bottom = 5.dp))
-        Text("/${group.board}/  #${group.thread} / ${size(group.bytes)}", color = Gray, fontSize = 12.sp)
-        Text("$watched / ${group.files.size} watched", color = Sage, fontSize = 12.sp, modifier = Modifier.padding(top = 5.dp))
+        Text(group.title, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 20.sp, modifier = Modifier.padding(top = 10.dp, bottom = 4.dp))
+        Text("/${group.board}/  #${group.thread} / ${size(group.bytes)}", color = Gray, fontSize = 13.sp)
+        Text("$watched / ${group.files.size} watched", color = Sage, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
     }
 }

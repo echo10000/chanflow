@@ -8,7 +8,6 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.SystemBarStyle
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -19,12 +18,15 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
 import androidx.compose.foundation.lazy.staggeredgrid.items
+import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
 import androidx.compose.foundation.pager.VerticalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.VolumeOff
+import androidx.compose.material.icons.automirrored.outlined.VolumeUp
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -33,8 +35,10 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -46,6 +50,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -71,24 +76,15 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.Locale
 
-internal val Ink = Color(0xff111111)
-internal val Paper = Color(0xffedede9)
-internal val Gray = Color(0xffaaa99f)
-internal val Sage = Color(0xffbed69f)
-internal val Line = Color(0xff30302e)
-private val Palette = darkColorScheme(primary = Sage, onPrimary = Ink, background = Ink,
-    surface = Ink, surfaceVariant = Color(0xff1c1c1c), onSurface = Paper,
-    onSurfaceVariant = Gray, outline = Line, secondary = Sage)
-
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
-            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.rgb(17, 17, 17))
+            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.rgb(17, 18, 16))
         )
         if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
-        setContent { MaterialTheme(colorScheme = Palette) { FlowUi() } }
+        setContent { FlowTheme { FlowUi() } }
     }
     fun askNotifications() {
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED)
@@ -117,27 +113,26 @@ private fun FlowUi(vm: FlowViewModel = viewModel()) {
     }
     fun save(items: List<MediaPost>) { (context as? MainActivity)?.askNotifications(); vm.save(items) }
     BackHandler(enabled = vm.feed != null) { vm.navigate(vm.tab) }
-    Scaffold(containerColor = Ink, contentWindowInsets = WindowInsets(0, 0, 0, 0), snackbarHost = { SnackbarHost(snack) }, topBar = {
-        if (vm.feed == null) Row(Modifier.fillMaxWidth().statusBarsPadding().height(60.dp).padding(horizontal = 17.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            Text("chanflow", fontSize = 22.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-1).sp,
-                modifier = Modifier.clickable { vm.navigate("browse") })
-            Text(" /", color = Sage, fontSize = 18.sp)
-            Spacer(Modifier.width(21.dp))
-            TextButton(onClick = { vm.navigate("browse") }, contentPadding = PaddingValues(7.dp)) {
-                Text("Explore", fontSize = 12.sp, color = if (vm.tab == "browse") Paper else Gray)
+    Scaffold(containerColor = Ink, contentWindowInsets = WindowInsets(0, 0, 0, 0), snackbarHost = {
+        SnackbarHost(snack) { data ->
+            Snackbar(snackbarData = data, containerColor = Masthead, contentColor = PaperInk, actionColor = SageInk, shape = RoundedCornerShape(14.dp))
+        }
+    }, topBar = {
+        if (vm.feed == null) Column(Modifier.fillMaxWidth().statusBarsPadding()) {
+            Row(Modifier.fillMaxWidth().height(64.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("chanflow", style = MaterialTheme.typography.titleLarge, letterSpacing = (-0.8).sp,
+                    modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { vm.navigate("browse") }.padding(horizontal = 8.dp, vertical = 8.dp))
+                Text("//", color = Sage, fontSize = 16.sp, modifier = Modifier.padding(start = 2.dp))
+                Spacer(Modifier.width(12.dp))
+                DestinationTab("Explore", vm.tab == "browse") { vm.navigate("browse") }
+                DestinationTab("Library", vm.tab == "saved") { vm.navigate("saved") }
+                Spacer(Modifier.weight(1f))
+                IconButton(onClick = { settings = true }) { Icon(Icons.Outlined.Settings, "Settings", tint = Gray) }
             }
-            TextButton(onClick = { vm.navigate("saved") }, contentPadding = PaddingValues(7.dp)) {
-                Text("Library", fontSize = 12.sp, color = if (vm.tab == "saved") Paper else Gray)
-            }
-            Spacer(Modifier.weight(1f))
-            IconButton(onClick = { settings = true }, modifier = Modifier.size(34.dp)) {
-                Icon(Icons.Outlined.MoreHoriz, "Settings", Modifier.size(21.dp), tint = Gray)
-            }
+            HorizontalDivider(color = Line)
         }
     }) { inset ->
         Column(Modifier.fillMaxSize().padding(inset).then(if (vm.feed != null && !vm.immersive) Modifier.statusBarsPadding() else Modifier).navigationBarsPadding()) {
-            HorizontalDivider(color = Line)
             val media = vm.feed
             if (media != null) {
                 Feed(vm, media, onBack = { vm.navigate(vm.tab) }, onSave = { save(listOf(it)) },
@@ -151,98 +146,131 @@ private fun FlowUi(vm: FlowViewModel = viewModel()) {
     if (boards) BoardDialog(vm, onClose = { boards = false })
     if (settings) SettingsDialog(vm, onClose = { settings = false })
     vm.discussion?.let { target -> DiscussionDialog(vm, target) { vm.discussion = null } }
-    saveBatch?.let { items -> AlertDialog(onDismissRequest = { saveBatch = null }, title = { Text("Save this thread?") },
-        text = { Text("Save ${items.size} files (${size(items.sumOf { it.bytes })}) inside ChanFlow. Already saved files are skipped. Track or cancel the queue in Library.") },
-        confirmButton = { TextButton(onClick = { save(items); saveBatch = null }) { Text("Save ${items.size} files") } },
+    saveBatch?.let { items -> AlertDialog(onDismissRequest = { saveBatch = null }, containerColor = SurfaceRaised,
+        title = { Text("Save this thread?", style = MaterialTheme.typography.headlineSmall) },
+        text = { Text("Save ${items.size} files (${size(items.sumOf { it.bytes })}) inside ChanFlow. Already saved files are skipped. Track or cancel the queue in Library.", style = MaterialTheme.typography.bodyMedium, color = Gray) },
+        confirmButton = { Button(onClick = { save(items); saveBatch = null }) { Text("Save ${items.size} files") } },
         dismissButton = { TextButton(onClick = { saveBatch = null }) { Text("Cancel") } }) }
-    deletion?.let { (items, historyOnly) -> AlertDialog(onDismissRequest = { deletion = null },
-        title = { Text(if (historyOnly) "Remove from history?" else "Delete ${items.size} files?") },
+    deletion?.let { (items, historyOnly) -> AlertDialog(onDismissRequest = { deletion = null }, containerColor = SurfaceRaised,
+        title = { Text(if (historyOnly) "Remove from history?" else "Delete ${items.size} files?", style = MaterialTheme.typography.headlineSmall) },
         text = { Text(if (historyOnly) "Remove these playback records and resume positions. Downloaded files stay in your library."
-            else "Remove ${size(items.sumOf { it.bytes })} from this device. This cannot be undone.") },
-        confirmButton = { TextButton(onClick = { vm.remove(items, historyOnly); deletion = null }) { Text(if (historyOnly) "Remove history" else "Delete files", color = Color(0xffe2ac92)) } },
+            else "Remove ${size(items.sumOf { it.bytes })} from this device. This cannot be undone.", style = MaterialTheme.typography.bodyMedium, color = Gray) },
+        confirmButton = { TextButton(onClick = { vm.remove(items, historyOnly); deletion = null }) { Text(if (historyOnly) "Remove history" else "Delete files", color = Danger) } },
         dismissButton = { TextButton(onClick = { deletion = null }) { Text("Cancel") } }) }
 }
 
 @Composable
+private fun DestinationTab(label: String, selected: Boolean, onClick: () -> Unit) {
+    TextButton(onClick = onClick, modifier = Modifier.height(48.dp), contentPadding = PaddingValues(horizontal = 12.dp),
+        colors = ButtonDefaults.textButtonColors(contentColor = if (selected) Paper else Gray)) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+            Text(label, fontSize = 15.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
+            Box(Modifier.padding(top = 4.dp).height(2.dp).width(if (selected) 24.dp else 0.dp).background(if (selected) Sage else Color.Transparent, CircleShape))
+        }
+    }
+}
+
+@Composable
 private fun Browse(vm: FlowViewModel, onBoards: () -> Unit) {
-    val scroll = androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState()
+    val scroll = rememberLazyStaggeredGridState()
     var filter by rememberSaveable(vm.board) { mutableStateOf("") }
-    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
-        val mastheadInk = Color(0xff20231d)
-        Row(Modifier.fillMaxWidth().padding(vertical = 12.dp)
-            .background(Color(0xffe7e6d7), RoundedCornerShape(12.dp)).padding(14.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            Text("/${vm.board}/", color = Color(0xff33482e), fontFamily = FontFamily.Monospace, fontSize = 16.sp,
-                modifier = Modifier.border(1.dp, Color(0xff9fa693), RoundedCornerShape(7.dp))
-                    .clickable(onClickLabel = "Choose board", onClick = onBoards).padding(horizontal = 9.dp, vertical = 12.dp))
-            Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                Text(vm.boards.firstOrNull { it.id == vm.board }?.title ?: "/${vm.board}/", color = mastheadInk,
-                    fontFamily = FontFamily.Serif, fontSize = 29.sp, lineHeight = 31.sp, letterSpacing = (-1).sp)
-                Text("${vm.threads.size} active threads", color = Color(0xff51584b), fontSize = 12.sp)
+    val rows = if (vm.loading || vm.error != null) emptyList() else vm.threads.filter {
+        "${it.board}_${it.id}" !in vm.hidden && "${it.title} ${it.caption}".contains(filter, ignoreCase = true)
+    }
+    Column(Modifier.fillMaxSize()) {
+        Column(Modifier.padding(horizontal = 16.dp)) {
+            Row(Modifier.fillMaxWidth().padding(top = 16.dp)
+                .background(Masthead, RoundedCornerShape(16.dp)).padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Text("/${vm.board}/", color = Color(0xFF33482E), fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold, fontSize = 16.sp,
+                    modifier = Modifier.heightIn(min = 48.dp).border(1.dp, Color(0xFF9FA693), RoundedCornerShape(10.dp))
+                        .clickable(onClickLabel = "Choose board", onClick = onBoards)
+                        .padding(horizontal = 12.dp)
+                        .wrapContentHeight(Alignment.CenterVertically))
+                Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
+                    Text(vm.boards.firstOrNull { it.id == vm.board }?.title ?: "/${vm.board}/", color = PaperInk,
+                        fontFamily = FontFamily.Serif, fontSize = 28.sp, lineHeight = 32.sp, letterSpacing = (-0.6).sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text("${vm.threads.size} active threads", color = Color(0xFF51584B), fontSize = 13.sp, modifier = Modifier.padding(top = 2.dp))
+                }
+                IconButton(onClick = { vm.chooseBoard(vm.board, refresh = true) },
+                    modifier = Modifier.border(1.dp, Color(0xFFAEB3A4), CircleShape)) {
+                    Icon(Icons.Outlined.Refresh, "Refresh threads", tint = PaperInk)
+                }
             }
-            IconButton(onClick = { vm.chooseBoard(vm.board, refresh = true) }) {
-                Icon(Icons.Outlined.Refresh, "Refresh threads", tint = mastheadInk, modifier = Modifier.size(20.dp))
+            LazyRow(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                items(listOf(vm.board, "wsg", "w", "g", "a", "v", "co", "lit").distinct()) { id ->
+                    val selected = id == vm.board
+                    Text("/$id/", color = if (selected) SageInk else Paper, fontFamily = FontFamily.Monospace,
+                        fontSize = 13.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                        modifier = Modifier.heightIn(min = 40.dp).clip(CircleShape).background(if (selected) Sage else Color(0xFF20221E))
+                            .clickable { vm.chooseBoard(id) }.padding(horizontal = 14.dp).wrapContentHeight(Alignment.CenterVertically))
+                }
+                item { IconButton(onClick = onBoards) { Icon(Icons.Outlined.Add, "Find a board", tint = Gray) } }
+            }
+            Text("Latest threads", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
+            OutlinedTextField(value = filter, onValueChange = { filter = it }, placeholder = { Text("Filter threads…") },
+                leadingIcon = { Icon(Icons.Outlined.Search, null, tint = Gray) }, singleLine = true,
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 12.dp),
+                shape = RoundedCornerShape(12.dp), textStyle = MaterialTheme.typography.bodyMedium,
+                colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Sage, unfocusedBorderColor = Line,
+                    focusedContainerColor = SurfaceRaised, unfocusedContainerColor = SurfaceRaised, cursorColor = Sage,
+                    focusedTextColor = Paper, unfocusedTextColor = Paper))
+        }
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            when {
+                vm.loading -> Loading("Opening 4chan…")
+                vm.error != null -> Empty(vm.error!!, "Try again", icon = Icons.Outlined.CloudOff) { vm.chooseBoard(vm.board) }
+                rows.isEmpty() -> Empty("No matching threads. Try a different filter.", icon = Icons.Outlined.SearchOff)
+                else -> LazyVerticalStaggeredGrid(columns = StaggeredGridCells.Adaptive(160.dp), state = scroll,
+                    modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp), verticalItemSpacing = 18.dp,
+                    contentPadding = PaddingValues(bottom = 28.dp)) {
+                    items(rows, key = { it.id }) { row -> ThreadCard(vm, row) }
+                }
             }
         }
-        LazyRow(Modifier.fillMaxWidth().padding(bottom = 16.dp), horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
-            items(listOf(vm.board, "wsg", "w", "g", "a", "v", "co", "lit").distinct()) { id ->
-                Text("/$id/", color = if (id == vm.board) Ink else Paper, fontFamily = FontFamily.Monospace, fontSize = 12.sp,
-                    modifier = Modifier.clip(CircleShape).background(if (id == vm.board) Sage else Line).clickable { vm.chooseBoard(id) }.padding(horizontal = 13.dp, vertical = 10.dp))
+    }
+}
+
+@Composable
+private fun ThreadCard(vm: FlowViewModel, row: dev.chanflow.app.ThreadCard) {
+    var menuOpen by remember(row.id) { mutableStateOf(false) }
+    val count = row.images + if (row.thumbnail != null) 1 else 0
+    val ratio = if (row.thumbWidth > 0 && row.thumbHeight > 0) (row.thumbWidth.toFloat() / row.thumbHeight).coerceIn(0.72f, 1.7f) else 1.3f
+    Column {
+        Column(Modifier.clip(RoundedCornerShape(12.dp)).clickable {
+            if (count == 0) vm.discussion = DiscussionTarget(row.board, row.id) else vm.openThread(row)
+        }) {
+            if (count == 0) Column(Modifier.fillMaxWidth().background(SurfaceRaised).padding(14.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Outlined.ChatBubbleOutline, null, Modifier.size(16.dp), tint = Sage)
+                    Text("Text thread", color = Sage, fontSize = 13.sp, modifier = Modifier.padding(start = 6.dp))
+                }
+                Text(row.title, fontFamily = FontFamily.Serif, fontSize = 20.sp, lineHeight = 26.sp, maxLines = 4,
+                    overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp))
+            } else Box(Modifier.fillMaxWidth().aspectRatio(ratio).clip(RoundedCornerShape(12.dp)).background(Color(0xFF1A1C18))) {
+                if (row.thumbnail != null) AsyncImage(model = row.thumbnail, contentDescription = row.title,
+                    contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(48.dp)
+                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xCC111210)))))
+                Text(if (count == 1) "1 file" else "$count files", fontSize = 12.sp, color = Paper,
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp)
+                        .background(Color(0xE6121210), CircleShape).padding(horizontal = 10.dp, vertical = 4.dp))
             }
-            item { IconButton(onClick = onBoards, modifier = Modifier.size(28.dp)) { Icon(Icons.Outlined.Add, "Find a board", Modifier.size(18.dp), tint = Gray) } }
+            if (count != 0) Text(row.title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 2,
+                overflow = TextOverflow.Ellipsis, lineHeight = 20.sp, modifier = Modifier.padding(top = 10.dp, start = 2.dp, end = 2.dp))
         }
-        HorizontalDivider(color = Line)
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("Latest threads", fontSize = 16.sp, fontWeight = FontWeight.Medium, color = Paper, modifier = Modifier.weight(1f))
-            TextField(value = filter, onValueChange = { filter = it }, placeholder = { Text("Filter threads…", fontSize = 11.sp) },
-                singleLine = true, modifier = Modifier.width(150.dp), textStyle = LocalTextStyle.current.copy(fontSize = 12.sp),
-                colors = TextFieldDefaults.colors(unfocusedContainerColor = Ink, focusedContainerColor = Ink, unfocusedIndicatorColor = Color.Transparent))
-        }
-        if (vm.loading) Loading("Opening 4chan…")
-        else if (vm.error != null) Empty(vm.error!!, "Try again") { vm.chooseBoard(vm.board) }
-        else {
-            val rows = vm.threads.filter { "${it.board}_${it.id}" !in vm.hidden && "${it.title} ${it.caption}".contains(filter, ignoreCase = true) }
-            if (rows.isEmpty()) Empty("No matching threads. Try a different filter.")
-            LazyVerticalStaggeredGrid(columns = StaggeredGridCells.Adaptive(158.dp), state = scroll, horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalItemSpacing = 20.dp, contentPadding = PaddingValues(bottom = 24.dp)) {
-                items(rows, key = { it.id }) { row ->
-                    var menuOpen by remember(row.id) { mutableStateOf(false) }
-                    val count = row.images + if (row.thumbnail != null) 1 else 0
-                    Column {
-                        Column(Modifier.clickable {
-                            if (count == 0) vm.discussion = DiscussionTarget(row.board, row.id) else vm.openThread(row)
-                        }) {
-                            if (count == 0) Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Outlined.ChatBubbleOutline, null, Modifier.size(15.dp), tint = Sage)
-                                Text("Text thread", color = Sage, fontSize = 12.sp, modifier = Modifier.padding(start = 6.dp))
-                            } else Box(Modifier.fillMaxWidth().aspectRatio(1.32f).clip(RoundedCornerShape(8.dp)).background(Line)) {
-                                if (row.thumbnail != null) AsyncImage(model = row.thumbnail, contentDescription = null,
-                                    contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                                Text(if (count == 1) "1 file" else "$count files", fontSize = 11.sp, color = Paper,
-                                    modifier = Modifier.align(Alignment.BottomEnd).padding(7.dp)
-                                        .background(Color(0xde161815), CircleShape).padding(horizontal = 8.dp, vertical = 3.dp))
-                            }
-                            Text(row.title, fontSize = if (count == 0) 19.sp else 15.sp, fontFamily = if (count == 0) FontFamily.Serif else FontFamily.Default,
-                                fontWeight = FontWeight.Medium, maxLines = if (count == 0) 4 else 2,
-                                overflow = TextOverflow.Ellipsis, lineHeight = 19.sp, modifier = Modifier.padding(top = 8.dp))
-                        }
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            TextButton(onClick = { vm.discussion = DiscussionTarget(row.board, row.id) }, contentPadding = PaddingValues(0.dp)) {
-                                Icon(Icons.Outlined.ChatBubbleOutline, null, Modifier.size(15.dp))
-                                Text(" ${row.replies} replies", fontSize = 12.sp)
-                            }
-                            Spacer(Modifier.weight(1f))
-                            Box {
-                                IconButton(onClick = { menuOpen = true }) { Icon(Icons.Outlined.MoreHoriz, "Thread options", tint = Gray) }
-                                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                                    DropdownMenuItem(text = { Text("Hide thread") }, onClick = {
-                                        menuOpen = false
-                                        vm.hide("${row.board}_${row.id}")
-                                    })
-                                }
-                            }
-                        }
-                    }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = { vm.discussion = DiscussionTarget(row.board, row.id) }, modifier = Modifier.heightIn(min = 48.dp),
+                contentPadding = PaddingValues(horizontal = 4.dp)) {
+                Icon(Icons.Outlined.ChatBubbleOutline, null, Modifier.size(18.dp))
+                Text(" ${row.replies} replies", fontSize = 13.sp)
+            }
+            Spacer(Modifier.weight(1f))
+            Box {
+                IconButton(onClick = { menuOpen = true }) { Icon(Icons.Outlined.MoreHoriz, "Thread options", tint = Gray) }
+                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }, containerColor = SurfaceRaised) {
+                    DropdownMenuItem(text = { Text("Hide thread") }, onClick = { menuOpen = false; vm.hide("${row.board}_${row.id}") })
                 }
             }
         }
@@ -252,42 +280,66 @@ private fun Browse(vm: FlowViewModel, onBoards: () -> Unit) {
 @Composable
 private fun BoardDialog(vm: FlowViewModel, onClose: () -> Unit) {
     var query by remember { mutableStateOf("") }
-    AlertDialog(onDismissRequest = onClose, title = { Text("Find a board", fontSize = 22.sp) }, text = {
-        Column {
-            TextField(value = query, onValueChange = { query = it }, placeholder = { Text("Search boards…") }, singleLine = true)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(checked = vm.allowAdult, onCheckedChange = vm::adult)
-                Text("Show adult boards (18+)", fontSize = 12.sp)
-            }
-            LazyColumn(Modifier.heightIn(max = 360.dp)) {
-                items(vm.boards.filter { (it.safe || vm.allowAdult) && "${it.id} ${it.title}".contains(query, true) }, key = { it.id }) { board ->
-                    Row(Modifier.fillMaxWidth().clickable { vm.chooseBoard(board.id); onClose() }.padding(vertical = 14.dp)) {
-                        Text("/${board.id}/", fontFamily = FontFamily.Monospace, color = Sage, modifier = Modifier.width(60.dp))
-                        Text(board.title + if (board.safe) "" else " (18+)", fontSize = 12.sp)
+    val matches = vm.boards.filter { (it.safe || vm.allowAdult) && "${it.id} ${it.title}".contains(query, true) }
+    Dialog(onDismissRequest = onClose) {
+        Surface(shape = RoundedCornerShape(20.dp), color = Color(0xFF1B1C18), modifier = Modifier.fillMaxWidth().heightIn(max = 640.dp)) {
+            Column(Modifier.padding(20.dp)) {
+                Text("Find a board", style = MaterialTheme.typography.headlineSmall)
+                Text("Choose where the next feed starts.", color = Gray, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 6.dp, bottom = 14.dp))
+                OutlinedTextField(value = query, onValueChange = { query = it }, placeholder = { Text("Search boards…") },
+                    leadingIcon = { Icon(Icons.Outlined.Search, null) }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Sage, unfocusedBorderColor = Line,
+                        focusedContainerColor = Ink, unfocusedContainerColor = Ink, cursorColor = Sage, focusedTextColor = Paper, unfocusedTextColor = Paper))
+                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(checked = vm.allowAdult, onCheckedChange = vm::adult)
+                    Text("Show adult boards (18+)", fontSize = 14.sp)
+                }
+                if (matches.isEmpty()) Text("No boards match that search.", color = Gray, modifier = Modifier.padding(vertical = 16.dp))
+                LazyColumn(Modifier.weight(1f, fill = false).heightIn(max = 380.dp)) {
+                    items(matches, key = { it.id }) { board ->
+                        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { vm.chooseBoard(board.id); onClose() }
+                            .padding(horizontal = 8.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text("/${board.id}/", fontFamily = FontFamily.Monospace, color = Sage, fontSize = 15.sp, modifier = Modifier.width(72.dp))
+                            Text(board.title + if (board.safe) "" else " (18+)", fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        }
                     }
-                    HorizontalDivider(color = Line)
+                }
+                Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.End) {
+                    TextButton(onClick = onClose, modifier = Modifier.heightIn(min = 48.dp)) { Text("Close") }
                 }
             }
         }
-    }, confirmButton = { TextButton(onClick = onClose) { Text("Close") } })
+    }
 }
 
 @Composable
 internal fun DownloadStatus(jobs: List<WorkInfo>, vm: FlowViewModel) {
     val pending = jobs.filter { !it.state.isFinished }
     val failed = jobs.filter { it.state == WorkInfo.State.FAILED }
-    if (pending.isNotEmpty()) Row(Modifier.fillMaxWidth().padding(bottom = 17.dp).background(Color(0xff1d241a)).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-        CircularProgressIndicator(Modifier.size(15.dp), color = Sage, strokeWidth = 1.dp)
+    if (pending.isNotEmpty()) {
         val running = pending.firstOrNull { it.state == WorkInfo.State.RUNNING }
         val bytes = running?.progress?.getLong("bytes", 0) ?: 0
         val total = running?.progress?.getLong("total", 0) ?: 0
-        Text("  ${pending.size} saving${if (total > 0) " / ${bytes * 100 / total}%" else ""}", fontSize = 11.sp, color = Sage, modifier = Modifier.weight(1f))
-        TextButton(onClick = { WorkManager.getInstance(vm.app).cancelAllWorkByTag("downloads") }) { Text("Cancel", fontSize = 11.sp) }
+        Surface(color = Color(0xFF1D241A), shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp)) {
+            Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator(Modifier.size(18.dp), color = Sage, strokeWidth = 2.dp)
+                    Text("${pending.size} saving${if (total > 0) " · ${bytes * 100 / total}%" else ""}", fontSize = 14.sp, color = Sage,
+                        modifier = Modifier.weight(1f).padding(start = 10.dp))
+                    TextButton(onClick = { WorkManager.getInstance(vm.app).cancelAllWorkByTag("downloads") }) { Text("Cancel") }
+                }
+                if (total > 0) LinearProgressIndicator(progress = { (bytes.toFloat() / total).coerceIn(0f, 1f) },
+                    modifier = Modifier.fillMaxWidth().padding(top = 10.dp).height(4.dp).clip(CircleShape), color = Sage, trackColor = Line)
+            }
+        }
     }
-    if (failed.isNotEmpty()) Row(Modifier.fillMaxWidth().padding(bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text("${failed.size} saves failed. ${failed.last().outputData.getString("error").orEmpty()}", fontSize = 10.sp,
-            color = Color(0xffd6a58e), maxLines = 2, modifier = Modifier.weight(1f))
-        TextButton(onClick = { WorkManager.getInstance(vm.app).pruneWork() }) { Text("Dismiss", fontSize = 10.sp) }
+    if (failed.isNotEmpty()) Surface(color = Color(0xFF2A211C), shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
+        Row(Modifier.padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("${failed.size} saves failed. ${failed.last().outputData.getString("error").orEmpty()}", fontSize = 13.sp,
+                color = Danger, maxLines = 3, modifier = Modifier.weight(1f))
+            TextButton(onClick = { WorkManager.getInstance(vm.app).pruneWork() }) { Text("Dismiss") }
+        }
     }
 }
 
@@ -369,19 +421,29 @@ private fun Feed(vm: FlowViewModel, posts: List<MediaPost>, onBack: () -> Unit, 
     BackHandler(enabled = vm.immersive) { vm.immersive = false }
     if (vm.immersive) ImmersiveBars()
     Column(Modifier.fillMaxSize()) {
-        if (!vm.immersive) Row(Modifier.fillMaxWidth().height(58.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back", Modifier.size(20.dp)) }
-            Column(Modifier.weight(1f)) {
-                Text(current.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 15.sp, fontWeight = FontWeight.Medium)
-                Text("/${current.board}/  #${current.thread}${if (current.localPath.isNotBlank()) "  / Offline" else ""}", fontFamily = FontFamily.Monospace,
-                    fontSize = 9.sp, color = Gray, modifier = Modifier.clickable(onClickLabel = "Choose board", onClick = onBoards).padding(top = 5.dp))
+        if (!vm.immersive) {
+            Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") }
+                Column(Modifier.weight(1f).padding(end = 4.dp)) {
+                    Text(current.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
+                    Text("/${current.board}/  #${current.thread}${if (current.localPath.isNotBlank()) "  / Offline" else ""}", fontFamily = FontFamily.Monospace,
+                        fontSize = 12.sp, color = Sage, modifier = Modifier.clickable(onClickLabel = "Choose board", onClick = onBoards).padding(top = 2.dp))
+                }
+                if (current.video) IconButton(onClick = { vm.immersive = true }) { Icon(Icons.Outlined.Fullscreen, "Expand") }
+                FilledTonalIconButton(onClick = onSaveThread) { Icon(Icons.Outlined.Download, "Save whole thread") }
             }
-            IconButton(onClick = { switchThread(-1) }, enabled = !vm.loading, modifier = Modifier.size(30.dp)) { Icon(Icons.Outlined.ChevronLeft, "Previous thread", Modifier.size(20.dp), tint = Gray) }
-            IconButton(onClick = { switchThread(1) }, enabled = !vm.loading, modifier = Modifier.size(30.dp)) { Icon(Icons.Outlined.ChevronRight, "Next thread", Modifier.size(20.dp), tint = Gray) }
-            if (current.video) IconButton(onClick = { vm.immersive = true }, modifier = Modifier.size(36.dp)) {
-                Icon(Icons.Outlined.Fullscreen, "Expand", Modifier.size(20.dp))
+            Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = { switchThread(-1) }, enabled = !vm.loading) {
+                    Icon(Icons.Outlined.ChevronLeft, "Previous thread", Modifier.size(20.dp))
+                    Text("Previous")
+                }
+                Text("Up and down for files", color = Gray, fontSize = 12.sp, textAlign = TextAlign.Center,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                TextButton(onClick = { switchThread(1) }, enabled = !vm.loading) {
+                    Text("Next")
+                    Icon(Icons.Outlined.ChevronRight, "Next thread", Modifier.size(20.dp))
+                }
             }
-            IconButton(onClick = onSaveThread) { Icon(Icons.Outlined.Download, "Save whole thread", Modifier.size(20.dp), tint = Sage) }
         }
         // Reset the lazy layout as well as its pager state when the thread changes.
         // The player remains outside this key and is reused between threads.
@@ -416,25 +478,26 @@ private fun Feed(vm: FlowViewModel, posts: List<MediaPost>, onBack: () -> Unit, 
                     contentScale = if (fill) ContentScale.Crop else ContentScale.Fit, modifier = Modifier.fillMaxSize(),
                     onSuccess = { imageLoaded = true }, onError = { if (imageError) thumbnailError = true; imageError = true })
                 if (isActive && vm.immersive) {
-                    IconButton(onClick = { vm.immersive = false }, modifier = Modifier.align(Alignment.TopEnd).safeDrawingPadding().background(Color.Black.copy(alpha = .6f), CircleShape)) {
+                    IconButton(onClick = { vm.immersive = false }, modifier = Modifier.align(Alignment.TopEnd).safeDrawingPadding().padding(8.dp).clip(CircleShape).background(Color.Black.copy(alpha = .6f))) {
                         Icon(Icons.Outlined.Close, "Exit fullscreen", tint = Color.White)
                     }
                 }
                 if (isActive && !vm.immersive) {
-                    if (vm.loading) CircularProgressIndicator(Modifier.align(Alignment.Center).size(25.dp), color = Sage, strokeWidth = 1.dp)
+                    if (vm.loading) CircularProgressIndicator(Modifier.align(Alignment.Center).size(32.dp), color = Sage, strokeWidth = 3.dp)
                     if (p.video && !ready && playbackError == null || !p.video && !imageLoaded && !imageError)
-                        CircularProgressIndicator(Modifier.align(Alignment.Center).size(25.dp), color = Sage, strokeWidth = 1.dp)
+                        CircularProgressIndicator(Modifier.align(Alignment.Center).size(32.dp), color = Sage, strokeWidth = 3.dp)
                     if (p.video && ready && !playing && playbackError == null)
-                        Icon(Icons.Outlined.PlayArrow, "Play video", Modifier.align(Alignment.Center).size(44.dp), tint = Paper)
-                    playbackError?.let { error -> Column(Modifier.align(Alignment.Center).padding(36.dp).background(Color(0xee22221b)).padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(error, fontSize = 12.sp); TextButton(onClick = { playbackError = null; player.prepare(); player.play() }) { Text("Retry") }
+                        Icon(Icons.Outlined.PlayArrow, "Play video", Modifier.align(Alignment.Center).size(56.dp).background(Color(0x99111210), CircleShape).padding(8.dp), tint = Paper)
+                    playbackError?.let { error -> Column(Modifier.align(Alignment.Center).padding(32.dp).clip(RoundedCornerShape(16.dp)).background(Color(0xF01B1C18)).padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(error, fontSize = 14.sp, textAlign = TextAlign.Center, lineHeight = 20.sp)
+                        TextButton(onClick = { playbackError = null; player.prepare(); player.play() }) { Text("Retry") }
                     } }
-                    if (!p.video && thumbnailError) Column(Modifier.align(Alignment.Center).padding(35.dp).background(Color(0xee22221b)).padding(18.dp)) {
-                        Text("This image could not be opened. It may have expired.", fontSize = 12.sp)
+                    if (!p.video && thumbnailError) Column(Modifier.align(Alignment.Center).padding(32.dp).clip(RoundedCornerShape(16.dp)).background(Color(0xF01B1C18)).padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text("This image could not be opened. It may have expired.", fontSize = 14.sp, textAlign = TextAlign.Center, lineHeight = 20.sp)
                         TextButton(onClick = { imageError = false; thumbnailError = false; imageLoaded = false }) { Text("Retry image") }
                     }
-                    Column(Modifier.align(Alignment.BottomEnd).padding(end = 13.dp, bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(15.dp)) {
-                        if (p.video) Rail(if (muted) Icons.Outlined.VolumeOff else Icons.Outlined.VolumeUp, if (muted) "Unmute" else "Mute") { muted = !muted }
+                    Column(Modifier.align(Alignment.BottomEnd).padding(end = 12.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                        if (p.video) Rail(if (muted) Icons.AutoMirrored.Outlined.VolumeOff else Icons.AutoMirrored.Outlined.VolumeUp, if (muted) "Unmute" else "Mute") { muted = !muted }
                         val saved = vm.saved.any { it.key == p.key }
                         Rail(if (saved) Icons.Outlined.Check else Icons.Outlined.Download, if (saved) "Saved" else "Save") { onSave(p) }
                         Rail(Icons.Outlined.ChatBubbleOutline, "Discussion") { onPost(p) }
@@ -446,22 +509,22 @@ private fun Feed(vm: FlowViewModel, posts: List<MediaPost>, onBack: () -> Unit, 
         if (vm.immersive) return@Column
         if (current.video) key(current.key) { VideoTimeline(player) }
         HorizontalDivider(color = Line)
-        Row(Modifier.fillMaxWidth().heightIn(min = 79.dp).padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 84.dp).padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(current.filename + current.extension, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(current.caption.ifBlank { "${current.width} × ${current.height} / ${size(current.bytes)}" }, fontSize = 10.sp,
-                    color = Gray, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
-                if (nextReady) Text("Next ready", color = Sage, fontSize = 9.sp, modifier = Modifier.padding(top = 4.dp))
-
+                Text(current.filename + current.extension, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(current.caption.ifBlank { "${current.width} × ${current.height} / ${size(current.bytes)}" }, fontSize = 13.sp,
+                    color = Gray, maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 18.sp, modifier = Modifier.padding(top = 4.dp))
+                if (nextReady) Text("Next ready", color = Sage, fontSize = 12.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 6.dp))
             }
-            Text("${pager.settledPage + 1} / ${posts.size}", fontSize = 10.sp, color = Gray, modifier = Modifier.padding(start = 15.dp))
+            Text("${pager.settledPage + 1} / ${posts.size}", fontSize = 13.sp, color = Paper,
+                modifier = Modifier.padding(start = 12.dp).background(SurfaceRaised, CircleShape).border(1.dp, Line, CircleShape).padding(horizontal = 12.dp, vertical = 8.dp))
             var showOptions by remember(current.key) { mutableStateOf(false) }
             Box {
                 IconButton(onClick = { showOptions = true }) { Icon(Icons.Outlined.MoreHoriz, "Media options") }
-                DropdownMenu(expanded = showOptions, onDismissRequest = { showOptions = false }) {
+                DropdownMenu(expanded = showOptions, onDismissRequest = { showOptions = false }, containerColor = SurfaceRaised) {
                     DropdownMenuItem(text = { Text(if (fill) "Fit to screen" else "Fill screen") },
                         onClick = { fill = !fill; showOptions = false })
-                    if (current.localPath.isNotBlank()) DropdownMenuItem(text = { Text("Delete saved file") },
+                    if (current.localPath.isNotBlank()) DropdownMenuItem(text = { Text("Delete saved file", color = Danger) },
                         onClick = { showOptions = false; onDelete(current) })
                 }
             }
@@ -484,14 +547,15 @@ private fun VideoTimeline(player: ExoPlayer) {
             delay(300)
         }
     }
-    Row(Modifier.fillMaxWidth().background(Ink).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(playbackTime(position), fontSize = 10.sp, color = Gray)
+    Row(Modifier.fillMaxWidth().background(Ink).padding(horizontal = 16.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(playbackTime(position), fontSize = 12.sp, color = Gray)
         Slider(value = if (duration > 0) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f,
             onValueChange = { scrubbing = true; position = (it * duration).toLong() },
             onValueChangeFinished = { if (seekable) player.seekTo(position); scrubbing = false },
-            enabled = seekable, modifier = Modifier.weight(1f).height(32.dp).padding(horizontal = 10.dp)
-                .semantics { contentDescription = "Video position" })
-        Text(if (duration > 0) playbackTime(duration) else "--:--", fontSize = 10.sp, color = Gray)
+            enabled = seekable, modifier = Modifier.weight(1f).height(40.dp).padding(horizontal = 8.dp)
+                .semantics { contentDescription = "Video position" },
+            colors = SliderDefaults.colors(thumbColor = Sage, activeTrackColor = Sage, inactiveTrackColor = Line))
+        Text(if (duration > 0) playbackTime(duration) else "--:--", fontSize = 12.sp, color = Gray)
     }
 }
 
@@ -502,11 +566,11 @@ private fun playbackTime(milliseconds: Long): String {
 
 @Composable
 private fun Rail(icon: ImageVector, label: String, action: () -> Unit) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.clickable(onClickLabel = label, onClick = action)) {
-        Box(Modifier.size(39.dp).clip(CircleShape).background(Color(0xd91c1d19)).border(1.dp, Color(0x44ffffff), CircleShape), contentAlignment = Alignment.Center) {
-            Icon(icon, label, Modifier.size(18.dp), tint = Paper)
+    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.widthIn(min = 48.dp).clickable(onClickLabel = label, onClick = action)) {
+        Box(Modifier.size(48.dp).clip(CircleShape).background(Color(0xE61C1E19)).border(1.dp, Color(0x55FFFFFF), CircleShape), contentAlignment = Alignment.Center) {
+            Icon(icon, label, Modifier.size(22.dp), tint = Paper)
         }
-        Text(label, fontSize = 9.sp, modifier = Modifier.padding(top = 5.dp), color = Paper)
+        Text(label, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp), color = Paper, maxLines = 1)
     }
 }
 
@@ -519,46 +583,46 @@ private fun SettingsDialog(vm: FlowViewModel, onClose: () -> Unit) {
     var update by remember { mutableStateOf<AppUpdates.Release?>(null) }
     var updateFile by remember { mutableStateOf<File?>(null) }
     var status by remember { mutableStateOf<String?>(null) }
-    AlertDialog(onDismissRequest = onClose, title = { Text("Settings", fontSize = 22.sp) }, text = {
+    AlertDialog(onDismissRequest = onClose, containerColor = SurfaceRaised, title = { Text("Settings", style = MaterialTheme.typography.headlineSmall) }, text = {
         Column(Modifier.verticalScroll(rememberScrollState())) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) { Text("Preload next media", fontSize = 13.sp); Text("Prepare the next file while you watch.", color = Gray, fontSize = 11.sp, modifier = Modifier.padding(top = 5.dp)) }
+            Text("Playback", color = Sage, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                    Text("Preload next media", fontSize = 15.sp)
+                    Text("Prepare the next file while you watch.", color = Gray, fontSize = 13.sp, lineHeight = 18.sp, modifier = Modifier.padding(top = 4.dp))
+                }
                 Switch(checked = vm.preload, onCheckedChange = vm::preloading)
             }
-            Spacer(Modifier.height(18.dp))
-            TextButton(onClick = { showHidden = !showHidden }) { Text("Hidden threads (${vm.hidden.size})") }
+            HorizontalDivider(color = Line, modifier = Modifier.padding(vertical = 16.dp))
+            Text("Library", color = Sage, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            TextButton(onClick = { showHidden = !showHidden }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Hidden threads (${vm.hidden.size})") }
             if (showHidden) vm.hidden.sorted().forEach { id ->
-                TextButton(onClick = { vm.restore(id) }) { Text("Restore /${id.substringBefore('_')}/ #${id.substringAfter('_')}") }
+                TextButton(onClick = { vm.restore(id) }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                    Text("Restore /${id.substringBefore('_')}/ #${id.substringAfter('_')}", modifier = Modifier.fillMaxWidth())
+                }
             }
-            Text("Downloads are stored privately inside ChanFlow. Uninstalling the app removes them. Install updates over the existing app to keep your library.", fontSize = 11.sp, color = Gray, lineHeight = 17.sp)
-            Spacer(Modifier.height(20.dp))
-            Text("ChanFlow ${BuildConfig.VERSION_NAME}", fontSize = 12.sp)
+            Text("Downloads are stored privately inside ChanFlow. Uninstalling the app removes them. Install updates over the existing app to keep your library.", fontSize = 13.sp, color = Gray, lineHeight = 19.sp)
+            HorizontalDivider(color = Line, modifier = Modifier.padding(vertical = 16.dp))
+            Text("Updates", color = Sage, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            Text("ChanFlow ${BuildConfig.VERSION_NAME}", fontSize = 14.sp, modifier = Modifier.padding(top = 8.dp))
             TextButton(enabled = !checking, onClick = {
                 scope.launch { checking = true; status = "Checking GitHub Releases…"
                     try { update = AppUpdates.latest(vm.app); status = if (update == null) "You have the latest version." else "Version ${update!!.version} is available." }
                     catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e; status = e.message ?: "Could not check for updates." }
                     finally { checking = false }
                 }
-            }) { Text(if (checking) "Working…" else "Check for updates", fontSize = 12.sp) }
-            status?.let { Text(it, color = Gray, fontSize = 11.sp, lineHeight = 16.sp) }
+            }, modifier = Modifier.heightIn(min = 48.dp)) { Text(if (checking) "Working…" else "Check for updates", fontSize = 14.sp) }
+            status?.let { Text(it, color = Gray, fontSize = 13.sp, lineHeight = 18.sp) }
             update?.let { release -> TextButton(enabled = !checking, onClick = {
                 scope.launch { checking = true; status = "Downloading update…"
                     try { updateFile = AppUpdates.download(vm.app, release); status = "Update is ready to install. Your saved files will be kept." }
                     catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e; status = e.message ?: "Could not download the update." }
                     finally { checking = false }
                 }
-            }) { Text("Download update", fontSize = 12.sp) } }
-            updateFile?.let { file -> TextButton(onClick = { AppUpdates.install(context, file) }) { Text("Install downloaded update", fontSize = 12.sp) } }
+            }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Download update", fontSize = 14.sp) } }
+            updateFile?.let { file -> TextButton(onClick = { AppUpdates.install(context, file) }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Install downloaded update", fontSize = 14.sp) } }
         }
-    }, confirmButton = { TextButton(onClick = onClose) { Text("Close") } })
+    }, confirmButton = { TextButton(onClick = onClose, modifier = Modifier.heightIn(min = 48.dp)) { Text("Close") } })
 }
 
-@Composable
-private fun Loading(text: String) { Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-    CircularProgressIndicator(Modifier.size(22.dp), color = Sage, strokeWidth = 1.dp); Text(text, color = Gray, fontSize = 12.sp, modifier = Modifier.padding(top = 18.dp))
-} }
-@Composable
-internal fun Empty(text: String, action: String? = null, onAction: () -> Unit = {}) { Column(Modifier.fillMaxSize().padding(28.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-    Text(text, color = Gray, fontSize = 13.sp, lineHeight = 20.sp); if (action != null) TextButton(onClick = onAction, modifier = Modifier.padding(top = 15.dp)) { Text(action) }
-} }
 internal fun size(bytes: Long): String = if (bytes >= 1048576) String.format(Locale.US, "%.1f MB", bytes / 1048576.0) else "${bytes / 1024} KB"

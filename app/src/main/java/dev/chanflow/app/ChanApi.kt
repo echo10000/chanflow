@@ -73,7 +73,7 @@ class ChanApi(private val client: OkHttpClient) {
                     add(ThreadCard(board, t.getLong("no"), plain(t.optString("sub")).ifBlank {
                         text.lineSequence().firstOrNull()?.take(100).orEmpty().ifBlank { "Thread #${t.getLong("no")}" }
                     }, text, if (t.has("tim")) "https://i.4cdn.org/$board/${t.getLong("tim")}s.jpg" else null,
-                        t.optInt("replies"), t.optInt("images")))
+                        t.optInt("replies"), t.optInt("images"), t.optInt("tn_w"), t.optInt("tn_h")))
                 }
             }
         }
