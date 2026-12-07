@@ -13,6 +13,8 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -503,8 +505,10 @@ private fun Feed(vm: FlowViewModel, posts: List<MediaPost>, onBack: () -> Unit, 
         if (vm.saved.any { it.key == post.key }) pulse = "Already saved"
         else { onSave(post); pulse = "Saved"; haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress) }
     }
-    LaunchedEffect(current.key, resumed, pager.isScrollInProgress, vm.loading) {
-        player.playWhenReady = current.video && resumed && !pager.isScrollInProgress && !vm.loading
+    var holdPlayback by remember(current.key) { mutableStateOf(false) }
+    LaunchedEffect(current.key, resumed, pager.isScrollInProgress, vm.loading, holdPlayback) {
+        if (holdPlayback) player.pause()
+        else player.playWhenReady = current.video && resumed && !pager.isScrollInProgress && !vm.loading
     }
     LaunchedEffect(current.key, vm.preload) {
         nextReady = false
@@ -581,47 +585,48 @@ private fun Feed(vm: FlowViewModel, posts: List<MediaPost>, onBack: () -> Unit, 
                 val longPressTimeout = viewConfiguration.longPressTimeoutMillis
                 val doubleTapTimeout = viewConfiguration.doubleTapTimeoutMillis
                 val width = size.width
-                awaitPointerEventScope {
-                    while (true) {
-                        val down = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial).changes.firstOrNull { it.pressed } ?: continue
-                        val origin = down.position
-                        val start = android.os.SystemClock.uptimeMillis()
-                        var moved = false
-                        var up = false
-                        var held = false
-                        while (!up && !held) {
-                            val event = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
-                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                            val delta = change.position - origin
-                            if (delta.x * delta.x + delta.y * delta.y > slop * slop) moved = true
-                            if (!change.pressed) up = true
-                            if (!moved && android.os.SystemClock.uptimeMillis() - start > longPressTimeout) held = true
-                        }
-                        if (moved) continue
-                        if (held) {
-                            pendingTap?.cancel(); lastUp = 0
-                            if (activeNow.value) quick = true
-                            while (awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial).changes.any { it.pressed }) Unit
-                            continue
-                        }
-                        val now = android.os.SystemClock.uptimeMillis()
-                        if (now - lastUp < doubleTapTimeout) {
-                            pendingTap?.cancel(); lastUp = 0
-                            if (scaleNow.value > 1.05f) { scale = 1f; pan = androidx.compose.ui.geometry.Offset.Zero; zoomed = false }
-                            else if (p.video && origin.x < width / 3f) { player.seekTo((player.currentPosition - 10_000).coerceAtLeast(0)); pulse = "−10s" }
-                            else if (p.video && origin.x > width * 2f / 3f) {
-                                val end = player.duration.takeIf { it > 0 } ?: Long.MAX_VALUE
-                                player.seekTo((player.currentPosition + 10_000).coerceAtMost(end)); pulse = "+10s"
-                            } else if (activeNow.value) confirmSave(p)
-                        } else {
-                            lastUp = now
-                            pendingTap?.cancel()
-                            pendingTap = taps.launch {
-                                delay(doubleTapTimeout)
-                                chrome = !chromeNow.value
-                                holdAutoplay = true; countdown = 0
-                                if (p.video) { if (player.isPlaying) player.pause() else player.play() }
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val origin = down.position
+                    val start = android.os.SystemClock.uptimeMillis()
+                    var moved = false
+                    var up = false
+                    var held = false
+                    while (!up && !held && !moved) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        val delta = change.position - origin
+                        if (delta.x * delta.x + delta.y * delta.y > slop * slop) moved = true
+                        if (!change.pressed) up = true
+                        if (!moved && android.os.SystemClock.uptimeMillis() - start > longPressTimeout) held = true
+                    }
+                    if (moved) return@awaitEachGesture
+                    if (held) {
+                        pendingTap?.cancel(); lastUp = 0
+                        if (activeNow.value) quick = true
+                        while (awaitPointerEvent().changes.any { it.pressed }) Unit
+                        return@awaitEachGesture
+                    }
+                    val now = android.os.SystemClock.uptimeMillis()
+                    if (now - lastUp < doubleTapTimeout) {
+                        pendingTap?.cancel(); lastUp = 0
+                        if (scaleNow.value > 1.05f) { scale = 1f; pan = androidx.compose.ui.geometry.Offset.Zero; zoomed = false }
+                        else if (p.video && origin.x < width / 3f) { player.seekTo((player.currentPosition - 10_000).coerceAtLeast(0)); pulse = "−10s" }
+                        else if (p.video && origin.x > width * 2f / 3f) {
+                            val end = player.duration.takeIf { it > 0 } ?: Long.MAX_VALUE
+                            player.seekTo((player.currentPosition + 10_000).coerceAtMost(end)); pulse = "+10s"
+                        } else if (activeNow.value) confirmSave(p)
+                    } else {
+                        lastUp = now
+                        pendingTap?.cancel()
+                        pendingTap = taps.launch {
+                            delay(doubleTapTimeout)
+                            if (p.video) {
+                                if (player.isPlaying) { holdPlayback = true; player.pause() }
+                                else { holdPlayback = false; player.play() }
                             }
+                            chrome = !chromeNow.value
+                            holdAutoplay = true; countdown = 0
                         }
                     }
                 }
