@@ -3,14 +3,22 @@ package dev.chanflow.app
 import android.Manifest
 import android.os.Build
 import android.os.Bundle
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import androidx.fragment.app.FragmentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.SystemBarStyle
 import androidx.compose.foundation.*
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -38,7 +46,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -76,7 +87,7 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.Locale
 
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(
@@ -84,7 +95,10 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.rgb(17, 18, 16))
         )
         if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
-        setContent { FlowTheme { FlowUi() } }
+        setContent {
+            val vm: FlowViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
+            FlowTheme(vm.theme) { FlowUi(vm) }
+        }
     }
     fun askNotifications() {
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED)
@@ -99,6 +113,26 @@ private fun FlowUi(vm: FlowViewModel = viewModel()) {
     val panes = rememberSaveableStateHolder()
     var boards by remember { mutableStateOf(false) }
     var settings by remember { mutableStateOf(false) }
+    var locked by remember { mutableStateOf(vm.lockEnabled) }
+    var backgroundAt by remember { mutableLongStateOf(0L) }
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(vm.lockEnabled, vm.lockAfterSeconds) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_STOP) backgroundAt = android.os.SystemClock.elapsedRealtime()
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_START && vm.lockEnabled && backgroundAt != 0L) {
+                if (android.os.SystemClock.elapsedRealtime() - backgroundAt >= vm.lockAfterSeconds * 1000L) locked = true
+            }
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
+    if (locked) {
+        LockScreen(onUnlock = { locked = false }, onUnavailable = {
+            vm.setLock(false); locked = false
+            vm.notify("App lock needs a screen lock, so it was turned off. Your files are still here.")
+        })
+        return
+    }
 
     var saveBatch by remember { mutableStateOf<List<MediaPost>?>(null) }
     var deletion by remember { mutableStateOf<Pair<List<MediaPost>, Boolean>?>(null) }
@@ -198,34 +232,62 @@ private fun Browse(vm: FlowViewModel, onBoards: () -> Unit) {
                 }
             }
             LazyRow(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                items(listOf(vm.board, "wsg", "w", "g", "a", "v", "co", "lit").distinct()) { id ->
+                items(vm.shortcuts()) { id ->
                     val selected = id == vm.board
                     Text("/$id/", color = if (selected) SageInk else Paper, fontFamily = FontFamily.Monospace,
                         fontSize = 13.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                         modifier = Modifier.heightIn(min = 40.dp).clip(CircleShape).background(if (selected) Sage else Color(0xFF20221E))
                             .clickable { vm.chooseBoard(id) }.padding(horizontal = 14.dp).wrapContentHeight(Alignment.CenterVertically))
                 }
+                if (vm.hasArchive == true) item {
+                    Text("Archive", color = Paper, fontSize = 13.sp, modifier = Modifier.heightIn(min = 40.dp).clip(CircleShape)
+                        .border(1.dp, Line, CircleShape).clickable { vm.openArchive() }.padding(horizontal = 14.dp).wrapContentHeight(Alignment.CenterVertically))
+                }
                 item { IconButton(onClick = onBoards) { Icon(Icons.Outlined.Add, "Find a board", tint = Gray) } }
             }
-            Text("Latest threads", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
-            OutlinedTextField(value = filter, onValueChange = { filter = it }, placeholder = { Text("Filter threads…") },
-                leadingIcon = { Icon(Icons.Outlined.Search, null, tint = Gray) }, singleLine = true,
-                modifier = Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 12.dp),
-                shape = RoundedCornerShape(12.dp), textStyle = MaterialTheme.typography.bodyMedium,
-                colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Sage, unfocusedBorderColor = Line,
-                    focusedContainerColor = SurfaceRaised, unfocusedContainerColor = SurfaceRaised, cursorColor = Sage,
-                    focusedTextColor = Paper, unfocusedTextColor = Paper))
+            if (vm.chosen.isNotEmpty()) {
+                Text(if (vm.browsingArchive) "Archived threads" else "Latest threads", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
+                OutlinedTextField(value = filter, onValueChange = { filter = it; if (it.isBlank()) vm.clearCross() },
+                    placeholder = { Text(if (vm.browsingArchive) "Search the archive…" else "Search topics…") },
+                    leadingIcon = { Icon(Icons.Outlined.Search, null, tint = Gray) },
+                    trailingIcon = { if (filter.isNotBlank()) IconButton(onClick = { filter = ""; vm.clearCross() }) { Icon(Icons.Outlined.Close, "Clear search") } },
+                    singleLine = true, keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
+                    keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { vm.rememberSearch(filter); if (!vm.browsingArchive && filter.isNotBlank()) vm.searchAcrossBoards(filter) }),
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                    shape = RoundedCornerShape(12.dp), textStyle = MaterialTheme.typography.bodyMedium,
+                    colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Sage, unfocusedBorderColor = Line,
+                        focusedContainerColor = SurfaceRaised, unfocusedContainerColor = SurfaceRaised, cursorColor = Sage,
+                        focusedTextColor = Paper, unfocusedTextColor = Paper))
+                if (!vm.browsingArchive && filter.isNotBlank()) Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
+                    TextButton(onClick = { vm.searchAcrossBoards(filter) }) { Text(if (vm.crossLoading) "Searching my boards…" else "Search my boards") }
+                }
+                if (filter.isBlank() && vm.recentSearches.isNotEmpty()) LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp, bottom = 8.dp)) {
+                    items(vm.recentSearches) { term ->
+                        Text(term, color = Paper, fontSize = 13.sp, modifier = Modifier.clip(CircleShape).background(SurfaceRaised).clickable { filter = term }.padding(horizontal = 12.dp, vertical = 8.dp))
+                    }
+                } else Spacer(Modifier.height(12.dp))
+            }
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
+            val archiveRows = vm.archiveCards.filter { TopicSearch.matches(it.title, it.caption, filter) || it.id.toString().contains(filter.trim()) }
+            val shown = when {
+                vm.browsingArchive -> archiveRows
+                vm.crossHits.isNotEmpty() && filter.isNotBlank() -> vm.crossHits
+                else -> rows
+            }
             when {
-                vm.loading -> Loading("Opening 4chan…")
+                vm.chosen.isEmpty() -> Empty("Add a board to start browsing.", "Find a board", icon = Icons.Outlined.Add, onAction = onBoards)
+                vm.browsingArchive && vm.archiveLoading && vm.archiveCards.isEmpty() -> Loading("Opening the archive…")
+                vm.crossLoading && shown.isEmpty() -> Loading("Searching your boards…")
+                vm.loading && !vm.browsingArchive -> Loading("Opening 4chan…")
                 vm.error != null -> Empty(vm.error!!, "Try again", icon = Icons.Outlined.CloudOff) { vm.chooseBoard(vm.board) }
-                rows.isEmpty() -> Empty("No matching threads. Try a different filter.", icon = Icons.Outlined.SearchOff)
+                shown.isEmpty() -> Empty(if (filter.isNotBlank()) "No threads mention “${filter.trim()}”." else if (vm.browsingArchive) "This archive is empty." else "No matching threads. Try a different filter.",
+                    if (filter.isNotBlank()) "Clear search" else null, icon = Icons.Outlined.SearchOff) { filter = "" ; vm.clearCross() }
                 else -> LazyVerticalStaggeredGrid(columns = StaggeredGridCells.Adaptive(160.dp), state = scroll,
                     modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(14.dp), verticalItemSpacing = 18.dp,
                     contentPadding = PaddingValues(bottom = 28.dp)) {
-                    items(rows, key = { it.id }) { row -> ThreadCard(vm, row) }
+                    items(shown, key = { "${it.board}_${it.id}" }) { row -> ThreadCard(vm, row, filter) }
                 }
             }
         }
@@ -233,7 +295,7 @@ private fun Browse(vm: FlowViewModel, onBoards: () -> Unit) {
 }
 
 @Composable
-private fun ThreadCard(vm: FlowViewModel, row: dev.chanflow.app.ThreadCard) {
+private fun ThreadCard(vm: FlowViewModel, row: dev.chanflow.app.ThreadCard, query: String = "") {
     var menuOpen by remember(row.id) { mutableStateOf(false) }
     val count = row.images + if (row.thumbnail != null) 1 else 0
     val ratio = if (row.thumbWidth > 0 && row.thumbHeight > 0) (row.thumbWidth.toFloat() / row.thumbHeight).coerceIn(0.72f, 1.7f) else 1.3f
@@ -246,8 +308,7 @@ private fun ThreadCard(vm: FlowViewModel, row: dev.chanflow.app.ThreadCard) {
                     Icon(Icons.Outlined.ChatBubbleOutline, null, Modifier.size(16.dp), tint = Sage)
                     Text("Text thread", color = Sage, fontSize = 13.sp, modifier = Modifier.padding(start = 6.dp))
                 }
-                Text(row.title, fontFamily = FontFamily.Serif, fontSize = 20.sp, lineHeight = 26.sp, maxLines = 4,
-                    overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp))
+                Highlighted(row.title, query, MaterialTheme.typography.bodyLarge.copy(fontFamily = FontFamily.Serif, fontSize = 20.sp, lineHeight = 26.sp), 4, modifier = Modifier.padding(top = 8.dp))
             } else Box(Modifier.fillMaxWidth().aspectRatio(ratio).clip(RoundedCornerShape(12.dp)).background(Color(0xFF1A1C18))) {
                 if (row.thumbnail != null) AsyncImage(model = row.thumbnail, contentDescription = row.title,
                     contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
@@ -257,8 +318,10 @@ private fun ThreadCard(vm: FlowViewModel, row: dev.chanflow.app.ThreadCard) {
                     modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp)
                         .background(Color(0xE6121210), CircleShape).padding(horizontal = 10.dp, vertical = 4.dp))
             }
-            if (count != 0) Text(row.title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 2,
-                overflow = TextOverflow.Ellipsis, lineHeight = 20.sp, modifier = Modifier.padding(top = 10.dp, start = 2.dp, end = 2.dp))
+            if (count != 0) Highlighted(row.title, query, MaterialTheme.typography.titleSmall, 2, modifier = Modifier.padding(top = 10.dp, start = 2.dp, end = 2.dp))
+            vm.watchFor(row.board, row.id)?.takeIf { it.unseen }?.let {
+                Text("New replies", color = SageInk, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp).background(Sage, CircleShape).padding(horizontal = 8.dp, vertical = 3.dp))
+            }
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClick = { vm.discussion = DiscussionTarget(row.board, row.id) }, modifier = Modifier.heightIn(min = 48.dp),
@@ -280,12 +343,15 @@ private fun ThreadCard(vm: FlowViewModel, row: dev.chanflow.app.ThreadCard) {
 @Composable
 private fun BoardDialog(vm: FlowViewModel, onClose: () -> Unit) {
     var query by remember { mutableStateOf("") }
-    val matches = vm.boards.filter { (it.safe || vm.allowAdult) && "${it.id} ${it.title}".contains(query, true) }
+    val mine = vm.chosen.map { id -> vm.boards.firstOrNull { it.id == id } ?: Board(id, id, true) }
+        .filter { (it.safe || vm.allowAdult) && "${it.id} ${it.title}".contains(query, true) }
+    val catalog = vm.boards.filter { (it.safe || vm.allowAdult) && "${it.id} ${it.title}".contains(query, true) && it.id !in vm.chosen }
+    val shown = if (query.isBlank()) mine else catalog.ifEmpty { mine }
     Dialog(onDismissRequest = onClose) {
         Surface(shape = RoundedCornerShape(20.dp), color = Color(0xFF1B1C18), modifier = Modifier.fillMaxWidth().heightIn(max = 640.dp)) {
             Column(Modifier.padding(20.dp)) {
-                Text("Find a board", style = MaterialTheme.typography.headlineSmall)
-                Text("Choose where the next feed starts.", color = Gray, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 6.dp, bottom = 14.dp))
+                Text("Your boards", style = MaterialTheme.typography.headlineSmall)
+                Text("Only these boards appear in the shortcuts. Search to add another.", color = Gray, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 6.dp, bottom = 14.dp))
                 OutlinedTextField(value = query, onValueChange = { query = it }, placeholder = { Text("Search boards…") },
                     leadingIcon = { Icon(Icons.Outlined.Search, null) }, singleLine = true, modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(12.dp),
@@ -295,13 +361,20 @@ private fun BoardDialog(vm: FlowViewModel, onClose: () -> Unit) {
                     Checkbox(checked = vm.allowAdult, onCheckedChange = vm::adult)
                     Text("Show adult boards (18+)", fontSize = 14.sp)
                 }
-                if (matches.isEmpty()) Text("No boards match that search.", color = Gray, modifier = Modifier.padding(vertical = 16.dp))
+                if (shown.isEmpty()) Text(if (vm.chosen.isEmpty()) "You have no boards yet. Search above to add one." else "No boards match that search.", color = Gray, modifier = Modifier.padding(vertical = 16.dp))
                 LazyColumn(Modifier.weight(1f, fill = false).heightIn(max = 380.dp)) {
-                    items(matches, key = { it.id }) { board ->
-                        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { vm.chooseBoard(board.id); onClose() }
-                            .padding(horizontal = 8.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text("/${board.id}/", fontFamily = FontFamily.Monospace, color = Sage, fontSize = 15.sp, modifier = Modifier.width(72.dp))
-                            Text(board.title + if (board.safe) "" else " (18+)", fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    items(shown, key = { it.id }) { board ->
+                        val kept = board.id in vm.chosen
+                        Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Row(Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).clickable { vm.chooseBoard(board.id); onClose() }.padding(horizontal = 8.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text("/${board.id}/", fontFamily = FontFamily.Monospace, color = Sage, fontSize = 15.sp, modifier = Modifier.width(72.dp))
+                                Text(board.title + if (board.safe) "" else " (18+)", fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            }
+                            if (kept && query.isBlank()) {
+                                IconButton(onClick = { vm.moveChosen(board.id, -1) }, modifier = Modifier.size(40.dp)) { Icon(Icons.Outlined.KeyboardArrowUp, "Move /${board.id}/ up", tint = Gray) }
+                                IconButton(onClick = { vm.moveChosen(board.id, 1) }, modifier = Modifier.size(40.dp)) { Icon(Icons.Outlined.KeyboardArrowDown, "Move /${board.id}/ down", tint = Gray) }
+                                IconButton(onClick = { vm.removeChosen(board.id) }, modifier = Modifier.size(40.dp)) { Icon(Icons.Outlined.Close, "Remove /${board.id}/", tint = Danger) }
+                            }
                         }
                     }
                 }
@@ -343,6 +416,7 @@ internal fun DownloadStatus(jobs: List<WorkInfo>, vm: FlowViewModel) {
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @Composable
 private fun Feed(vm: FlowViewModel, posts: List<MediaPost>, onBack: () -> Unit, onSave: (MediaPost) -> Unit,
@@ -355,10 +429,22 @@ private fun Feed(vm: FlowViewModel, posts: List<MediaPost>, onBack: () -> Unit, 
     val pager = key(vm.feedToken) { rememberPagerState(initialPage = vm.feedStart.coerceIn(posts.indices)) { posts.size } }
     var muted by rememberSaveable { mutableStateOf(true) }
     var fill by rememberSaveable { mutableStateOf(false) }
+    var chrome by rememberSaveable { mutableStateOf(true) }
+    var grid by rememberSaveable { mutableStateOf(false) }
+    var picking by remember { mutableStateOf(false) }
+    var picked by remember { mutableStateOf(setOf<String>()) }
     var ready by remember { mutableStateOf(false) }
     var playing by remember { mutableStateOf(false) }
+    var ended by remember { mutableStateOf(false) }
     var playbackError by remember { mutableStateOf<String?>(null) }
     var nextReady by remember { mutableStateOf(false) }
+    var holdAutoplay by remember { mutableStateOf(false) }
+    var countdown by remember { mutableIntStateOf(0) }
+    var pulse by remember { mutableStateOf<String?>(null) }
+    var quick by remember { mutableStateOf(false) }
+    var zoomed by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
     val current = posts[pager.settledPage.coerceIn(posts.indices)]
     fun switchThread(direction: Int) {
         if (current.video && player.currentPosition >= 2000) vm.watched(current, player.currentPosition, player.duration.coerceAtLeast(0))
@@ -368,7 +454,7 @@ private fun Feed(vm: FlowViewModel, posts: List<MediaPost>, onBack: () -> Unit, 
     var resumed by remember { mutableStateOf(owner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) }
     DisposableEffect(player, owner) {
         val listener = object : Player.Listener {
-            override fun onPlaybackStateChanged(state: Int) { ready = state == Player.STATE_READY }
+            override fun onPlaybackStateChanged(state: Int) { ready = state == Player.STATE_READY || state == Player.STATE_ENDED; ended = state == Player.STATE_ENDED }
             override fun onIsPlayingChanged(isPlaying: Boolean) { playing = isPlaying }
             override fun onPlayerError(error: PlaybackException) { playbackError = "This video could not play on this device. Try again or swipe to another file." }
         }
@@ -376,6 +462,8 @@ private fun Feed(vm: FlowViewModel, posts: List<MediaPost>, onBack: () -> Unit, 
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_STOP) {
                 resumed = false
+                holdAutoplay = true
+                countdown = 0
                 if (active.video && player.currentPosition >= 2000) vm.watched(active, player.currentPosition, player.duration.coerceAtLeast(0))
                 player.pause()
             } else if (event == Lifecycle.Event.ON_START) resumed = true
@@ -396,6 +484,26 @@ private fun Feed(vm: FlowViewModel, posts: List<MediaPost>, onBack: () -> Unit, 
         } else { player.stop(); player.clearMediaItems() }
     }
     LaunchedEffect(muted) { player.volume = if (muted) 0f else 1f }
+    LaunchedEffect(vm.autoplay, holdAutoplay) { player.repeatMode = if (vm.autoplay && !holdAutoplay) Player.REPEAT_MODE_OFF else Player.REPEAT_MODE_ONE }
+    LaunchedEffect(current.key, vm.autoplay, holdAutoplay, resumed, ended) {
+        countdown = 0
+        if (!vm.autoplay || holdAutoplay || !resumed) return@LaunchedEffect
+        if (current.video) { if (!ended) return@LaunchedEffect }
+        else { delay(2500); if (!vm.autoplay || holdAutoplay || !resumed) return@LaunchedEffect }
+        for (sec in 3 downTo 1) {
+            countdown = sec
+            delay(1000)
+            if (!vm.autoplay || holdAutoplay || !resumed) { countdown = 0; return@LaunchedEffect }
+        }
+        countdown = 0
+        val page = pager.settledPage
+        if (page < posts.lastIndex) pager.scrollToPage(page + 1)
+        else if (vm.autoplayThreads) switchThread(1)
+    }
+    fun confirmSave(post: MediaPost) {
+        if (vm.saved.any { it.key == post.key }) pulse = "Already saved"
+        else { onSave(post); pulse = "Saved"; haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress) }
+    }
     LaunchedEffect(current.key, resumed, pager.isScrollInProgress, vm.loading) {
         player.playWhenReady = current.video && resumed && !pager.isScrollInProgress && !vm.loading
     }
@@ -421,7 +529,7 @@ private fun Feed(vm: FlowViewModel, posts: List<MediaPost>, onBack: () -> Unit, 
     BackHandler(enabled = vm.immersive) { vm.immersive = false }
     if (vm.immersive) ImmersiveBars()
     Column(Modifier.fillMaxSize()) {
-        if (!vm.immersive) {
+        if (!vm.immersive && chrome) {
             Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") }
                 Column(Modifier.weight(1f).padding(end = 4.dp)) {
@@ -429,6 +537,8 @@ private fun Feed(vm: FlowViewModel, posts: List<MediaPost>, onBack: () -> Unit, 
                     Text("/${current.board}/  #${current.thread}${if (current.localPath.isNotBlank()) "  / Offline" else ""}", fontFamily = FontFamily.Monospace,
                         fontSize = 12.sp, color = Sage, modifier = Modifier.clickable(onClickLabel = "Choose board", onClick = onBoards).padding(top = 2.dp))
                 }
+                IconButton(onClick = { grid = !grid; picking = false }) { Icon(if (grid) Icons.Outlined.ViewDay else Icons.Outlined.GridView, if (grid) "Show feed" else "Show grid") }
+                IconButton(onClick = { val next = !vm.autoplay; vm.enableAutoplay(next); holdAutoplay = !next }) { Icon(Icons.Outlined.PlayCircle, if (vm.autoplay && !holdAutoplay) "Turn autoplay off" else "Turn autoplay on", tint = if (vm.autoplay && !holdAutoplay) Sage else Gray) }
                 if (current.video) IconButton(onClick = { vm.immersive = true }) { Icon(Icons.Outlined.Fullscreen, "Expand") }
                 FilledTonalIconButton(onClick = onSaveThread) { Icon(Icons.Outlined.Download, "Save whole thread") }
             }
@@ -448,7 +558,8 @@ private fun Feed(vm: FlowViewModel, posts: List<MediaPost>, onBack: () -> Unit, 
         // Reset the lazy layout as well as its pager state when the thread changes.
         // The player remains outside this key and is reused between threads.
         key(vm.feedToken) {
-        VerticalPager(state = pager, userScrollEnabled = !vm.immersive, beyondViewportPageCount = 1, key = { posts[it].key }, modifier = Modifier.weight(1f).fillMaxWidth().background(Color.Black).semantics { contentDescription = "Media feed" }) { index ->
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+        VerticalPager(state = pager, userScrollEnabled = !vm.immersive && !zoomed && !grid, beyondViewportPageCount = 1, key = { posts[it].key }, modifier = Modifier.fillMaxSize().background(Color.Black).semantics { contentDescription = "Media feed" }) { index ->
             val p = posts[index]
             val isActive = index == pager.settledPage
             var imageError by remember(p.key) { mutableStateOf(false) }
@@ -457,13 +568,47 @@ private fun Feed(vm: FlowViewModel, posts: List<MediaPost>, onBack: () -> Unit, 
             LaunchedEffect(p.key, isActive, imageLoaded, resumed) {
                 if (isActive && !p.video && imageLoaded && resumed) { delay(2000); vm.watched(p) }
             }
-            Box(Modifier.fillMaxSize().pointerInput(p.key, isActive) {
-                detectTapGestures { if (isActive && p.video) { if (player.isPlaying) player.pause() else player.play() } }
+            var scale by remember(p.key) { mutableFloatStateOf(1f) }
+            var pan by remember(p.key) { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
+            Box(Modifier.fillMaxSize().graphicsLayer { scaleX = scale; scaleY = scale; translationX = pan.x; translationY = pan.y }
+                .pointerInput(p.key, isActive) {
+                detectTapGestures(
+                    onTap = {
+                        chrome = !chrome
+                        holdAutoplay = true; countdown = 0
+                        if (isActive && p.video) { if (player.isPlaying) player.pause() else player.play() }
+                    },
+                    onDoubleTap = { offset ->
+                        if (scale > 1.05f) { scale = 1f; pan = androidx.compose.ui.geometry.Offset.Zero; zoomed = false; return@detectTapGestures }
+                        val width = size.width
+                        if (p.video && offset.x < width / 3f) {
+                            player.seekTo((player.currentPosition - 10_000).coerceAtLeast(0)); pulse = "−10s"
+                        } else if (p.video && offset.x > width * 2f / 3f) {
+                            val end = player.duration.takeIf { it > 0 } ?: Long.MAX_VALUE
+                            player.seekTo((player.currentPosition + 10_000).coerceAtMost(end)); pulse = "+10s"
+                        } else if (isActive) confirmSave(p)
+                    },
+                    onLongPress = { if (isActive) quick = true }
+                )
+            }.pointerInput(p.key, p.video) {
+                if (p.video) return@pointerInput
+                awaitPointerEventScope {
+                    while (true) {
+                        val event = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                        if (event.changes.count { it.pressed } >= 2) {
+                            val zoom = event.calculateZoom()
+                            scale = (scale * zoom).coerceIn(1f, 4f)
+                            pan = if (scale <= 1.02f) androidx.compose.ui.geometry.Offset.Zero else pan + event.calculatePan()
+                            zoomed = scale > 1.05f
+                            event.changes.forEach { it.consume() }
+                        }
+                    }
+                }
             }.pointerInput(p.key, isActive, vm.loading) {
                 var distance = 0f
                 detectHorizontalDragGestures(onDragStart = { distance = 0f },
-                    onHorizontalDrag = { change, amount -> if (isActive) { distance += amount; change.consume() } },
-                    onDragEnd = { if (isActive && !vm.immersive && !vm.loading && kotlin.math.abs(distance) > 64.dp.toPx()) switchThread(if (distance < 0) 1 else -1) })
+                    onHorizontalDrag = { change, amount -> if (isActive && !zoomed) { distance += amount; change.consume() } },
+                    onDragEnd = { holdAutoplay = true; countdown = 0; if (isActive && !vm.immersive && !vm.loading && !zoomed && kotlin.math.abs(distance) > 64.dp.toPx()) switchThread(if (distance < 0) 1 else -1) })
             }) {
                 if (isActive && p.video) AndroidView(factory = { PlayerView(it).apply {
                     useController = false; this.player = player
@@ -496,17 +641,27 @@ private fun Feed(vm: FlowViewModel, posts: List<MediaPost>, onBack: () -> Unit, 
                         Text("This image could not be opened. It may have expired.", fontSize = 14.sp, textAlign = TextAlign.Center, lineHeight = 20.sp)
                         TextButton(onClick = { imageError = false; thumbnailError = false; imageLoaded = false }) { Text("Retry image") }
                     }
-                    Column(Modifier.align(Alignment.BottomEnd).padding(end = 12.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    if (chrome) Column(Modifier.align(Alignment.BottomEnd).padding(end = 12.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                         if (p.video) Rail(if (muted) Icons.AutoMirrored.Outlined.VolumeOff else Icons.AutoMirrored.Outlined.VolumeUp, if (muted) "Unmute" else "Mute") { muted = !muted }
                         val saved = vm.saved.any { it.key == p.key }
                         Rail(if (saved) Icons.Outlined.Check else Icons.Outlined.Download, if (saved) "Saved" else "Save") { onSave(p) }
                         Rail(Icons.Outlined.ChatBubbleOutline, "Discussion") { onPost(p) }
                     }
+                    pulse?.let { label ->
+                        Text(label, color = SageInk, fontWeight = FontWeight.SemiBold, modifier = Modifier.align(Alignment.Center).background(Sage, CircleShape).padding(horizontal = 18.dp, vertical = 10.dp))
+                    }
+                    if (countdown > 0) Text("Up next in $countdown. Tap to cancel.", color = Paper, modifier = Modifier.align(Alignment.BottomCenter).padding(16.dp).clip(RoundedCornerShape(12.dp)).background(Color(0xE6121210)).clickable { holdAutoplay = true; countdown = 0 }.padding(horizontal = 14.dp, vertical = 10.dp))
                 }
             }
         }
+        if (grid) MediaGrid(posts, picking, picked, vm, onToggle = { key -> picked = if (key in picked) picked - key else picked + key }, onOpen = { index ->
+            grid = false; picking = false; scope.launch { pager.scrollToPage(index) }
+        }, onStartPick = { key -> picking = true; picked = setOf(key) }, onSave = {
+            vm.save(posts.filter { it.key in picked }); picking = false; picked = emptySet()
+        })
         }
-        if (vm.immersive) return@Column
+        }
+        if (!vm.immersive && chrome) {
         if (current.video) key(current.key) { VideoTimeline(player) }
         HorizontalDivider(color = Line)
         Row(Modifier.fillMaxWidth().heightIn(min = 84.dp).padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -526,6 +681,58 @@ private fun Feed(vm: FlowViewModel, posts: List<MediaPost>, onBack: () -> Unit, 
                         onClick = { fill = !fill; showOptions = false })
                     if (current.localPath.isNotBlank()) DropdownMenuItem(text = { Text("Delete saved file", color = Danger) },
                         onClick = { showOptions = false; onDelete(current) })
+                    val watched = vm.watchFor(current.board, current.thread)
+                    DropdownMenuItem(text = { Text(if (watched == null) "Watch thread" else "Stop watching") }, onClick = {
+                        showOptions = false
+                        if (watched == null) vm.watchThread(current.board, current.thread, current.title, 0, posts.size) else vm.unwatch(current.board, current.thread)
+                    })
+                }
+            }
+        }
+        }
+        if (!vm.gestureHintSeen && chrome && !vm.immersive) Surface(color = SurfaceRaised, shape = RoundedCornerShape(16.dp), modifier = Modifier.padding(16.dp)) {
+            Column(Modifier.padding(14.dp)) {
+                Text("Swipe up and down for files, sideways for threads. Double-tap the middle to save, the sides of a video to skip 10 seconds. Long-press for more.", color = Paper, fontSize = 13.sp, lineHeight = 18.sp)
+                TextButton(onClick = { vm.dismissGestureHint() }) { Text("Got it") }
+            }
+        }
+    }
+    if (quick) {
+        ModalBottomSheet(onDismissRequest = { quick = false }, containerColor = SurfaceRaised) {
+            Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
+                Text("Quick actions", style = MaterialTheme.typography.titleLarge)
+                TextButton(onClick = { confirmSave(current); quick = false }) { Text("Save file") }
+                TextButton(onClick = { onSaveThread(); quick = false }) { Text("Save thread") }
+                val watched = vm.watchFor(current.board, current.thread)
+                TextButton(onClick = { if (watched == null) vm.watchThread(current.board, current.thread, current.title, 0, posts.size) else vm.unwatch(current.board, current.thread); quick = false }) { Text(if (watched == null) "Watch thread" else "Stop watching") }
+                TextButton(onClick = { onPost(current); quick = false }) { Text("Open discussion") }
+                TextButton(onClick = {
+                    val clipboard = context.getSystemService(android.content.ClipboardManager::class.java)
+                    clipboard?.setPrimaryClip(android.content.ClipData.newPlainText("thread", "https://boards.4chan.org/${current.board}/thread/${current.thread}"))
+                    vm.notify("Link copied."); quick = false
+                }) { Text("Copy link") }
+            }
+        }
+    }
+    LaunchedEffect(pulse) { if (pulse != null) { delay(800); pulse = null } }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun MediaGrid(posts: List<MediaPost>, picking: Boolean, picked: Set<String>, vm: FlowViewModel, onToggle: (String) -> Unit, onOpen: (Int) -> Unit, onStartPick: (String) -> Unit, onSave: () -> Unit) {
+    Column(Modifier.fillMaxSize().background(Ink)) {
+        if (picking) Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("${picked.size} selected", modifier = Modifier.weight(1f))
+            Button(onClick = onSave, enabled = picked.isNotEmpty()) { Text("Save selected") }
+        }
+        LazyVerticalGrid(columns = GridCells.Adaptive(110.dp), contentPadding = PaddingValues(8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            itemsIndexed(posts, key = { _, post -> post.key }) { index, post ->
+                Box(Modifier.aspectRatio(1f).clip(RoundedCornerShape(10.dp)).background(SurfaceRaised).combinedClickable(onClick = {
+                    if (picking) onToggle(post.key) else onOpen(index)
+                }, onLongClick = { onStartPick(post.key) })) {
+                    AsyncImage(model = if (post.localPath.isNotBlank()) vm.app.vault.file(post) else post.thumbnail, contentDescription = post.filename, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                    if (post.key in picked) Icon(Icons.Outlined.Check, "Selected", tint = SageInk, modifier = Modifier.align(Alignment.TopEnd).padding(6.dp).background(Sage, CircleShape).padding(4.dp))
+                    if (post.video) Icon(Icons.Outlined.PlayArrow, null, tint = Paper, modifier = Modifier.align(Alignment.BottomStart).padding(6.dp))
                 }
             }
         }
@@ -585,13 +792,44 @@ private fun SettingsDialog(vm: FlowViewModel, onClose: () -> Unit) {
     var status by remember { mutableStateOf<String?>(null) }
     AlertDialog(onDismissRequest = onClose, containerColor = SurfaceRaised, title = { Text("Settings", style = MaterialTheme.typography.headlineSmall) }, text = {
         Column(Modifier.verticalScroll(rememberScrollState())) {
+            Text("Appearance", color = Sage, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            listOf("dark" to "Dark", "amoled" to "Black", "light" to "Light", "system" to "System").forEach { (value, label) ->
+                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable { vm.chooseTheme(value) }, verticalAlignment = Alignment.CenterVertically) {
+                    RadioButton(selected = vm.theme == value, onClick = { vm.chooseTheme(value) })
+                    Text(label, modifier = Modifier.padding(start = 8.dp))
+                }
+            }
+            HorizontalDivider(color = Line, modifier = Modifier.padding(vertical = 12.dp))
             Text("Playback", color = Sage, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) { Text("Autoplay", fontSize = 15.sp); Text("Advance when a file ends. Off until you turn it on.", color = Gray, fontSize = 13.sp) }
+                Switch(checked = vm.autoplay, onCheckedChange = vm::enableAutoplay)
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) { Text("Continue to the next thread", fontSize = 15.sp); Text("After the last file, open the next thread on this board.", color = Gray, fontSize = 13.sp) }
+                Switch(checked = vm.autoplayThreads, onCheckedChange = vm::enableAutoplayThreads)
+            }
             Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f).padding(end = 12.dp)) {
                     Text("Preload next media", fontSize = 15.sp)
                     Text("Prepare the next file while you watch.", color = Gray, fontSize = 13.sp, lineHeight = 18.sp, modifier = Modifier.padding(top = 4.dp))
                 }
                 Switch(checked = vm.preload, onCheckedChange = vm::preloading)
+            }
+            HorizontalDivider(color = Line, modifier = Modifier.padding(vertical = 16.dp))
+            Text("Privacy", color = Sage, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f).padding(end = 12.dp)) { Text("App lock", fontSize = 15.sp); Text("Ask for biometrics or your PIN after you leave. Your files stay on the device.", color = Gray, fontSize = 13.sp, lineHeight = 18.sp) }
+                Switch(checked = vm.lockEnabled, onCheckedChange = { enabled ->
+                    if (!enabled) vm.setLock(false)
+                    else if (context is MainActivity && deviceLockAvailable(context)) vm.setLock(true)
+                    else vm.notify("Set a screen lock in Android settings first. ChanFlow will not lock you out.")
+                })
+            }
+            if (vm.lockEnabled) Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(bottom = 8.dp)) {
+                listOf(0 to "Immediately", 60 to "1 minute", 300 to "5 minutes").forEach { (seconds, label) ->
+                    FilterChip(selected = vm.lockAfterSeconds == seconds, onClick = { vm.setLock(true, seconds) }, label = { Text(label) })
+                }
             }
             HorizontalDivider(color = Line, modifier = Modifier.padding(vertical = 16.dp))
             Text("Library", color = Sage, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
@@ -626,3 +864,24 @@ private fun SettingsDialog(vm: FlowViewModel, onClose: () -> Unit) {
 }
 
 internal fun size(bytes: Long): String = if (bytes >= 1048576) String.format(Locale.US, "%.1f MB", bytes / 1048576.0) else "${bytes / 1024} KB"
+
+@Composable
+private fun Highlighted(text: String, query: String, style: androidx.compose.ui.text.TextStyle, lines: Int, modifier: Modifier = Modifier) {
+    val ranges = TopicSearch.ranges(text, query)
+    if (ranges.isEmpty()) {
+        Text(text, style = style, maxLines = lines, overflow = TextOverflow.Ellipsis, modifier = modifier)
+        return
+    }
+    val annotated = buildAnnotatedString {
+        var cursor = 0
+        for (range in ranges) {
+            if (range.first > cursor) append(text.substring(cursor, range.first))
+            withStyle(SpanStyle(background = Sage.copy(alpha = .45f), color = PaperInk)) {
+                append(text.substring(range.first, range.last + 1))
+            }
+            cursor = range.last + 1
+        }
+        if (cursor < text.length) append(text.substring(cursor))
+    }
+    Text(annotated, style = style, maxLines = lines, overflow = TextOverflow.Ellipsis, modifier = modifier)
+}

@@ -1,6 +1,8 @@
 import {MediaPreloader} from './preload.js';
 import {groupThreads,threadKey} from './groups.js';
 import {createLibrary} from './library.js';
+import {parseBoards, addBoard, removeBoard, moveBoard} from './boards.js';
+import {pinWatch, unseen, applyPulse, markSeen} from './watches.js';
 const preloader=new MediaPreloader();
 const $ = selector => document.querySelector(selector);
 const icons = {
@@ -15,7 +17,8 @@ const icons = {
   play:'<path d="m8 4 13 8-13 8z"/>',pause:'<path d="M8 4v16M16 4v16"/>',
   refresh:'<path d="M20 8a9 9 0 1 0 0 8M20 3v5h-5"/>',image:'<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8" cy="8" r="2"/><path d="m21 15-6-6-9 12"/>',
   trash:'<path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/>',more:'<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',
-  check:'<path d="m4 12 5 5L20 6"/>',search:'<circle cx="10" cy="10" r="6"/><path d="m15 15 6 6"/>'
+  check:'<path d="m4 12 5 5L20 6"/>',search:'<circle cx="10" cy="10" r="6"/><path d="m15 15 6 6"/>',
+  settings:'<circle cx="12" cy="12" r="3"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M18.4 5.6 17 7M7 17l-1.4 1.4"/>'
 };
 const icon = name => `<svg viewBox="0 0 24 24" aria-hidden="true">${icons[name]||icons.grid}</svg>`;
 const escape = value => String(value??'').replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -25,7 +28,7 @@ const thumbnail = post => `/media/${post.board}/${post.tim}s.jpg`;
 const key = post => `${post.board}_${post.no}`;
 const bytes = n => n>=1048576?`${(n/1048576).toFixed(1)} MB`:`${Math.round(n/1024)} KB`;
 const main = $('#main'), app = $('#app');
-const state = {tab:'browse',board:localStorage.getItem('board')||'wsg',boards:[],threads:[],limit:24,feed:null,index:0,saved:[],history:[],libraryThread:'',libraryMode:'saved',watchedFilter:'all',selecting:false,selected:new Set(),muted:true,fill:false,loading:false,threadLoading:false,queue:[],job:null,failed:[],allowAdult:localStorage.getItem('adult')==='true'};
+const state = {tab:'browse',board:localStorage.getItem('board')||'wsg',chosen:parseBoards(localStorage.getItem('chosenBoards')),boards:[],threads:[],limit:24,feed:null,index:0,saved:[],history:[],libraryThread:'',libraryMode:'saved',watchedFilter:'all',selecting:false,selected:new Set(),muted:true,fill:false,loading:false,threadLoading:false,queue:[],job:null,failed:[],allowAdult:localStorage.getItem('adult')==='true',theme:localStorage.getItem('theme')||'dark',autoplay:localStorage.getItem('autoplay')==='true',autoplayThreads:localStorage.getItem('autoplayThreads')==='true',watches:JSON.parse(localStorage.getItem('watchedThreads')||'[]'),archive:false,archiveIds:[],holdAutoplay:false,grid:false,gridPick:false,gridSelected:new Set(),chrome:true};
 const scrollMemory=new Map(),boardSnapshots=new Map(),threadPositions=new Map();
 let lastThreadMove=-Infinity;
 function routeKey(){return `${app.classList.contains('phone')?'phone':'desktop'}:${state.tab==='browse'?'board:'+state.board:state.libraryMode==='history'?'history':'saved:'+(state.libraryThread||'threads')}`;}
@@ -63,7 +66,8 @@ $('#dialog').addEventListener('click',event=>{if(event.target===$('#dialog')){co
 $('#phone-size').onclick=()=>{app.classList.add('phone');$('#phone-size').classList.add('selected');$('#desktop-size').classList.remove('selected');};
 $('#desktop-size').onclick=()=>{app.classList.remove('phone');$('#desktop-size').classList.add('selected');$('#phone-size').classList.remove('selected');};
 document.querySelectorAll('[data-tab]').forEach(e=>e.onclick=()=>navigate(e.dataset.tab));
-$('#all-boards').onclick=showBoards;
+$('#all-boards').onclick=showBoards;$('#open-settings').onclick=showSettings;
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change',()=>{if(state.theme==='system')applyTheme('system');});
 document.querySelector('.brand').onclick=e=>{e.preventDefault();navigate('browse');};
 
 async function api(path,signal){
@@ -71,9 +75,11 @@ async function api(path,signal){
   if(!response.ok){const error=await response.json().catch(()=>({}));throw new Error(error.error||`Connection failed (${response.status}).`);}
   return response.json();
 }
+function saveChosen(){localStorage.setItem('chosenBoards', JSON.stringify(state.chosen));}
+function saveWatches(){localStorage.setItem('watchedThreads', JSON.stringify(state.watches));}
 function shortBoards(){
-  const ids=[state.board,'wsg','w','g','a','v','co','lit'].filter((id,i,a)=>a.indexOf(id)===i);
-  return ids.map(id=>state.boards.find(b=>b.board===id)).filter(b=>b&&(b.ws_board||state.allowAdult)).slice(0,6);
+  const known=new Set(state.boards.map(b=>b.board));
+  return state.chosen.filter(id=>!known.size||known.has(id)).map(id=>state.boards.find(b=>b.board===id)).filter(b=>b&&(b.ws_board||state.allowAdult));
 }
 function sidebar(){
   $('#board-shortcuts').innerHTML=shortBoards().map(b=>`<button class="board-shortcut ${state.board===b.board?'selected':''}" data-board="${b.board}"><b>/${b.board}/</b><span>${escape(b.title)}</span></button>`).join('');
@@ -82,23 +88,26 @@ function sidebar(){
 }
 function clearMedia(){clearTimeout(viewTimer);mediaGeneration++;if(activePost)threadPositions.set(threadKey(activePost),key(activePost));main.querySelectorAll('video').forEach(v=>{if(v.currentTime>=2&&activePost)recordWatch(activePost,v.currentTime,Number.isFinite(v.duration)?v.duration:0);v.pause();v.removeAttribute('src');v.load();});activePost=null;if(blobUrl){URL.revokeObjectURL(blobUrl);blobUrl=null;}}
 function navigate(tab,remember=true){exitClean();if(remember)rememberScroll();requestGeneration++;clearMedia();clearTileUrls();preloader.cancel();state.feed=null;state.threadLoading=false;state.tab=tab;app.classList.remove('feed-mode');sidebar();if(tab==='saved')renderSaved();else renderBrowse();}
-async function chooseBoard(id,refresh=false){rememberScroll();state.board=id;localStorage.setItem('board',id);const cached=boardSnapshots.get(id);state.threads=cached&&!refresh?cached.threads:[];state.limit=cached?.limit||24;state.loading=!cached||refresh;navigate('browse',false);if(cached&&!refresh)return;const generation=++requestGeneration;
-  try{const pages=await api(`${id}/catalog.json`);if(generation!==requestGeneration)return;state.threads=pages.flatMap(p=>p.threads);state.loading=false;renderBrowse();}
+async function chooseBoard(id,refresh=false){rememberScroll();state.chosen=addBoard(state.chosen,id);saveChosen();state.board=id;state.archive=false;localStorage.setItem('board',id);const cached=boardSnapshots.get(id);state.threads=cached&&!refresh?cached.threads:[];state.limit=cached?.limit||24;state.loading=!cached||refresh;navigate('browse',false);if(cached&&!refresh)return;const generation=++requestGeneration;
+  try{const pages=await api(`${id}/catalog.json`);if(generation!==requestGeneration)return;state.threads=pages.flatMap(p=>p.threads);state.loading=false;renderBrowse();probeArchive(id);}
   catch(e){if(generation!==requestGeneration)return;state.loading=false;renderBrowse(e.message);}
 }
 function renderBrowse(error=''){
   const catalog=state.threads.filter(t=>!hiddenThreads.has(state.board+'_'+t.no));
   const b=state.boards.find(b=>b.board===state.board);
   main.innerHTML=`<header class="page-top board-masthead"><span class="board-stamp">/${escape(state.board)}/</span><div class="board-title"><h1>${escape(b?.title||`/${state.board}/`)}</h1><p>${state.threads.length?`${state.threads.length} active threads`:''}</p></div><div class="mast-actions"><button class="text-button" id="hidden-threads" ${hiddenThreads.size ? '' : 'hidden'}>Hidden threads</button><button class="text-button" id="refresh-board" aria-label="Refresh threads">${icon('refresh')}</button></div></header>
-    <div class="board-scroller"><div class="board-row">${shortBoards().map(b=>`<button class="board-chip ${b.board===state.board?'selected':''}" data-board="${b.board}"><strong>/${b.board}/</strong></button>`).join('')}</div><button class="board-chip" id="more-boards">${icon('plus')}</button></div>
-    <div class="section-heading"><h2>Latest threads</h2>${b?.ws_board?'<span class="safe">SFW</span>':''}<label class="search-field">${icon('search')}<input class="thread-search" id="thread-search" placeholder="Filter threads…" aria-label="Filter threads"></label></div>
-    ${error?`<div class="error-message">${escape(error)} <button class="text-button" id="retry-board">Try again</button></div>`:state.loading?'<div class="loading-state"><span class="spinner"></span>Loading threads…</div>':!catalog.length?'<div class="empty-state"><h2>No threads to show</h2><p>Choose another board or refresh to try again.</p></div>':`<div class="thread-grid">${catalog.slice(0,state.limit).map(t=>{
+    <div class="board-scroller"><div class="board-row">${shortBoards().map(b=>`<button class="board-chip ${b.board===state.board?'selected':''}" data-board="${b.board}"><strong>/${b.board}/</strong></button>`).join('')}</div>${state.hasArchive&&!state.archive?'<button class="board-chip" id="open-archive">Archive</button>':''}${state.archive?'<button class="board-chip" id="close-archive">Live</button>':''}<button class="board-chip" id="more-boards">${icon('plus')}</button></div>
+    <div class="section-heading"><h2>${state.archive?'Archived threads':'Latest threads'}</h2>${b?.ws_board&&!state.archive?'<span class="safe">SFW</span>':''}<label class="search-field">${icon('search')}<input class="thread-search" id="thread-search" placeholder="${state.archive?'Search the archive…':'Search topics…'}" aria-label="Filter threads"></label>${state.archive?'':'<button class="text-button" id="search-all">Search my boards</button>'}</div>
+    ${!state.chosen.length?`<div class="empty-state"><h2>Add a board</h2><p>Your shortcuts are empty. Add the boards you actually read.</p><button class="primary" id="add-board-empty">Find a board</button></div>`:error?`<div class="error-message">${escape(error)} <button class="text-button" id="retry-board">Try again</button></div>`:state.loading?'<div class="loading-state"><span class="spinner"></span>Loading threads…</div>':!catalog.length?'<div class="empty-state"><h2>No threads to show</h2><p>Choose another board or refresh to try again.</p></div>':`<div class="thread-grid">${catalog.slice(0,state.limit).map(t=>{
       const title=plain(t.sub)||plain(t.com).split('\n')[0].slice(0,100)||`Thread #${t.no}`;
       const ratio=Math.min(2.1,Math.max(.65,(t.w||t.tn_w||240)/(t.h||t.tn_h||180)));
       return `<article class="catalog-item"><button class="thread-card ${!t.tim&&!t.images?'text-thread':''}" data-thread="${t.no}"><div class="thread-cover" style="--ratio:${ratio}">${t.tim?`<img src="/media/${state.board}/${t.tim}s.jpg" alt="" loading="lazy" decoding="async">`:''}${t.ext==='.webm'?'<span class="file-type">VIDEO</span>':''}<span class="media-count">${t.tim||t.images?icon('image')+((t.images||0)+(t.tim?1:0))+((t.images||0)+(t.tim?1:0)===1?' file':' files'):icon('chat')+'Text thread'}</span></div><h3>${escape(title)}</h3></button><div class="catalog-actions"><button data-read="${t.no}" aria-label="Read thread, ${t.replies||0} replies">${icon('chat')}${t.replies||0} replies</button><button data-options="${t.no}" aria-label="Options for thread ${t.no}">${icon('more')}</button></div></article>`;
     }).join('')}</div>${state.limit<catalog.length?'<button id="load-more" class="load-more">Show more threads</button>':''}`}`;
   main.querySelectorAll('[data-board]').forEach(e=>e.onclick=()=>chooseBoard(e.dataset.board));
   $('#more-boards').setAttribute('aria-label','Find a board');$('#more-boards').onclick=showBoards;
+  $('#open-archive')?.addEventListener('click',openArchive);$('#close-archive')?.addEventListener('click',()=>{state.archive=false;renderBrowse();});
+  $('#add-board-empty')?.addEventListener('click',showBoards);
+  $('#search-all')?.addEventListener('click',searchMyBoards);
   $('#hidden-threads').onclick=showHidden;
   main.querySelectorAll('[data-read]').forEach(button=>button.onclick=()=>discussion(state.board, Number(button.dataset.read)));
   main.querySelectorAll('[data-options]').forEach(button=>button.onclick=()=>{
@@ -112,21 +121,41 @@ function renderBrowse(error=''){
   main.querySelectorAll('[data-thread]').forEach(e=>e.onclick=()=>{
     const id=Number(e.dataset.thread), thread=catalog.find(t=>t.no===id);
     if(thread && !thread.tim && !thread.images) discussion(state.board,id);
-    else openThread(id);
+    else openThread(id,false,thread.board||state.board);
   });
-  $('#thread-search').oninput=e=>{const q=e.target.value.toLowerCase();main.querySelectorAll('.thread-card').forEach(card=>card.parentElement.hidden=!card.textContent.toLowerCase().includes(q));};
+  $('#thread-search').oninput=e=>{const q=e.target.value.toLowerCase();let shown=0;main.querySelectorAll('.catalog-item').forEach(item=>{const card=item.querySelector('.thread-card');const title=card.querySelector('h3');const original=title.dataset.title||title.textContent;title.dataset.title=original;const safe=q.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');title.innerHTML=q?escape(original).replace(new RegExp(safe,'ig'),m=>`<mark class="hit">${m}</mark>`):escape(original);const hit=!q||`${original} ${card.textContent}`.toLowerCase().includes(q);item.hidden=!hit;if(hit)shown++;});$('#topic-empty')?.remove();if(q&&!shown){main.insertAdjacentHTML('beforeend','<div class="empty-state" id="topic-empty"><h2>No matching threads</h2><p>Nothing in this list mentions that.</p><button class="primary" id="clear-topic">Clear search</button></div>');$('#clear-topic').onclick=()=>{$('#thread-search').value='';$('#thread-search').oninput({target:$('#thread-search')});};}};
   $('#thread-search').value=boardSnapshots.get(state.board)?.filter||'';$('#thread-search').oninput({target:$('#thread-search')});
   sidebar();restoreScroll();
 }
 function showBoards(){
   const origin={windowY:window.scrollY,mainY:main.scrollTop};
   const restoreOrigin=()=>{window.scrollTo(0,origin.windowY);main.scrollTop=origin.mainY;};
-  dialog(`<h2>Find a board</h2><p>Choose where your next feed starts.</p><input class="board-search" id="board-search" placeholder="Search boards…" aria-label="Search boards"><label class="adult-option"><input type="checkbox" id="adult-boards" ${state.allowAdult?'checked':''}>Show adult boards (18+)</label><div class="board-results" id="board-results"></div>`);
-  const draw=()=>{const q=$('#board-search').value.toLowerCase();$('#board-results').innerHTML=state.boards.filter(b=>(b.ws_board||state.allowAdult)&&`${b.board} ${b.title}`.toLowerCase().includes(q)).map(b=>`<button class="board-result" data-id="${b.board}"><b>/${b.board}/</b><span>${escape(b.title)}${b.ws_board?'':' (18+)'}</span></button>`).join('');$('#board-results').querySelectorAll('button').forEach(e=>e.onclick=()=>{$('#dialog').close();restoreOrigin();chooseBoard(e.dataset.id);});};
+  dialog(`<h2>Your boards</h2><p>Only these boards stay in the shortcuts. Search to add another, then reorder or remove them.</p><input class="board-search" id="board-search" placeholder="Search boards…" aria-label="Search boards"><label class="adult-option"><input type="checkbox" id="adult-boards" ${state.allowAdult?'checked':''}>Show adult boards (18+)</label><div class="board-results" id="board-results"></div>`);
+  const draw=()=>{const q=$('#board-search').value.toLowerCase();const pool=q?state.boards.filter(b=>(b.ws_board||state.allowAdult)&&`${b.board} ${b.title}`.toLowerCase().includes(q)):state.chosen.map(id=>state.boards.find(b=>b.board===id)||{board:id,title:id,ws_board:1}).filter(b=>b.ws_board||state.allowAdult);$('#board-results').innerHTML=pool.map(b=>{const kept=!q&&state.chosen.includes(b.board);return `<div class="board-manage"><button class="board-result" data-id="${b.board}"><b>/${b.board}/</b><span>${escape(b.title)}${b.ws_board?'':' (18+)'}</span></button>${kept?`<button data-up="${b.board}" aria-label="Move /${b.board}/ up">↑</button><button data-down="${b.board}" aria-label="Move /${b.board}/ down">↓</button><button data-remove="${b.board}" aria-label="Remove /${b.board}/">×</button>`:''}</div>`;}).join('')||'<p>No boards match that search.</p>';
+    $('#board-results').querySelectorAll('.board-result').forEach(e=>e.onclick=()=>{$('#dialog').close();restoreOrigin();chooseBoard(e.dataset.id);});
+    $('#board-results').querySelectorAll('[data-up]').forEach(e=>e.onclick=()=>{state.chosen=moveBoard(state.chosen,e.dataset.up,-1);saveChosen();draw();});
+    $('#board-results').querySelectorAll('[data-down]').forEach(e=>e.onclick=()=>{state.chosen=moveBoard(state.chosen,e.dataset.down,1);saveChosen();draw();});
+    $('#board-results').querySelectorAll('[data-remove]').forEach(e=>e.onclick=()=>{state.chosen=removeBoard(state.chosen,e.dataset.remove);saveChosen();if(state.board===e.dataset.remove){if(state.chosen.length)chooseBoard(state.chosen[0]);else{state.board='';renderBrowse();}}$('#dialog').close();showBoards();});
+  };
   $('#board-search').oninput=draw;$('#adult-boards').onchange=e=>{state.allowAdult=e.target.checked;localStorage.setItem('adult',String(state.allowAdult));draw();};draw();$('#board-search').focus({preventScroll:true});restoreOrigin();
 }
-async function openThread(id,transition=false){
-  if(!transition)rememberScroll();clearMedia();const generation=++requestGeneration;const board=state.board;
+async function openArchive(){
+  state.archive=true;state.loading=true;renderBrowse();
+  try{const body=await api(`${state.board}/archive.json`);state.archiveIds=body.threads||[];state.threads=state.archiveIds.slice(0,40).map(id=>({no:id,sub:`Thread #${id}`,com:'',replies:0,images:0}));state.loading=false;renderBrowse();loadArchiveTitles();}
+  catch(e){state.archive=false;state.hasArchive=false;state.loading=false;renderBrowse(e.message);}
+}
+async function loadArchiveTitles(){
+  const board=state.board;const ids=state.archiveIds.slice(0,20);
+  for(const id of ids){if(state.board!==board||!state.archive)return;try{const {posts}=await api(`${board}/thread/${id}.json`);const op=posts[0];const title=plain(op.sub)||plain(op.com).slice(0,100)||`Thread #${id}`;const row=state.threads.find(t=>t.no===id);if(row){row.sub=title;row.com=plain(op.com);row.replies=op.replies||0;row.images=op.images||0;row.tim=op.tim;row.tn_w=op.tn_w;row.tn_h=op.tn_h;}if(state.archive&&state.board===board)renderBrowse();}catch{}}
+}
+async function searchMyBoards(){
+  const q=($('#thread-search')?.value||'').trim().toLowerCase();if(!q)return;state.loading=true;renderBrowse();
+  const hits=[];for(const id of state.chosen){try{const pages=await api(`${id}/catalog.json`);for(const page of pages)for(const thread of page.threads){const title=`${plain(thread.sub)} ${plain(thread.com)}`.toLowerCase();if(title.includes(q))hits.push({...thread,board:id,com:`/${id}/ ${plain(thread.com)}`});}}catch{}}
+  state.threads=hits;state.loading=false;state.limit=Math.max(24,hits.length);renderBrowse();
+}
+async function probeArchive(id){try{const body=await api(`${id}/archive.json`);state.hasArchive=Array.isArray(body?.threads);}catch{state.hasArchive=false;}if(state.board!==id||state.feed||!state.hasArchive||$('#open-archive'))return;const more=$('#more-boards');if(!more)return;const button=document.createElement('button');button.className='board-chip';button.id='open-archive';button.textContent='Archive';button.onclick=openArchive;more.before(button);}
+async function openThread(id,transition=false,board=state.board){
+  if(!transition)rememberScroll();clearMedia();const generation=++requestGeneration;
   state.threadLoading=true;
   if(!transition)main.innerHTML='<div class="loading-state"><span class="spinner"></span>Opening the media feed…</div>';
   else $('#feed-stage').insertAdjacentHTML('beforeend','<div class="feed-loading" id="thread-loading"><span class="spinner"></span>Opening thread…</div>');
@@ -158,8 +187,9 @@ function renderFeed(){
   if(!state.feed.offline&&!state.feed.history){const batch=document.createElement('button');batch.className='text-button batch-save';batch.setAttribute('aria-label','Save whole thread');batch.title='Save whole thread';batch.innerHTML=icon('download')+'<span>Save thread</span>';batch.onclick=threadActions;$('#thread-actions').before(batch);}
   main.querySelectorAll('[data-action]').forEach(e=>e.onclick=event=>{event.stopPropagation();const action=e.dataset.action;if(action==='save')savePosts([post]);if(action==='volume'){state.muted=!state.muted;const v=$('#feed-video');if(v)v.muted=state.muted;e.innerHTML=`<span class="circle">${icon(state.muted?'mute':'volume')}</span><span>${state.muted?'Unmute':'Mute'}</span>`;e.setAttribute('aria-label',state.muted?'Unmute':'Mute');}if(action==='post')discussion(post.board,post.thread,post.no,state.feed.posts);if(action==='expand')enterClean();});
   $('#media-options').onclick=()=>{
-    dialog(`<h2>Media options</h2><div class="dialog-actions"><button class="secondary" id="fit-media" aria-label="${state.fill?'Fit':'Fill'}">${state.fill?'Fit to screen':'Fill screen'}</button>${post.blob?'<button class="secondary danger" id="remove-media">Delete saved file</button>':''}</div>`);
+    dialog(`<h2>Media options</h2><div class="dialog-actions"><button class="secondary" id="fit-media" aria-label="${state.fill?'Fit':'Fill'}">${state.fill?'Fit to screen':'Fill screen'}</button><button class="secondary" id="watch-thread">${state.watches.some(item=>item.board===post.board&&item.thread===post.thread)?'Stop watching':'Watch thread'}</button>${post.blob?'<button class="secondary danger" id="remove-media">Delete saved file</button>':''}</div>`);
     $('#fit-media').onclick=()=>{state.fill=!state.fill;$('#feed-stage').classList.toggle('fill',state.fill);$('#dialog').close();};
+    $('#watch-thread').onclick=()=>{const exists=state.watches.some(item=>item.board===post.board&&item.thread===post.thread);state.watches=exists?state.watches.filter(item=>!(item.board===post.board&&item.thread===post.thread)):pinWatch(state.watches,{board:post.board,thread:post.thread,title:state.feed.title,replies:state.feed.media.length,images:state.feed.media.length,seenReplies:state.feed.media.length,seenImages:state.feed.media.length,dead:false,archived:false});saveWatches();$('#dialog').close();toast(exists?'Stopped watching this thread.':'Watching this thread.');};
     $('#remove-media')?.addEventListener('click',()=>{ $('#dialog').close(); askDelete(post); });
   };
   $('#exit-clean').onclick=exitClean;
@@ -172,6 +202,43 @@ function renderFeed(){
   if(video){const v=$('#feed-video');let lastRecord=0;v.oncanplay=ready;v.onerror=fail;v.onloadedmetadata=()=>{const h=state.history.find(p=>p.key===key(post));if(h?.position>2&&h.position<v.duration-2)v.currentTime=h.position;};v.ontimeupdate=()=>{if(v.currentTime>=2&&performance.now()-lastRecord>5000){lastRecord=performance.now();recordWatch(post,v.currentTime,Number.isFinite(v.duration)?v.duration:0);}};v.onclick=()=>{if(v.paused)v.play().catch(()=>toast('Press play to start this video.'));else v.pause();};v.src=source;v.muted=state.muted;v.play().catch(()=>{ready();toast('Click the video to start playback.');});}
   else{const img=$('#feed-image');img.onload=()=>{ready();viewTimer=setTimeout(()=>{if(serial===mediaGeneration&&!document.hidden)recordWatch(post);},2000);};img.onerror=fail;img.src=source;}
   if(!post.blob){const next=state.feed.media[state.index+1];preloader.next(next&&!next.blob?mediaUrl(next):null,next?.fsize||0,()=>{if(serial===mediaGeneration&&$('#next-status'))$('#next-status').textContent='Next ready';});}
+  wireViewer(stage, video, post, serial);
+}
+function wireViewer(stage, video, post, serial){
+  const shell=stage.closest('.feed-shell');
+  if(!localStorage.getItem('gestureHint')){shell.insertAdjacentHTML('beforeend','<div class="gesture-hint" id="gesture-hint"><p>Swipe or use the arrow keys for files and threads. Double-click the middle to save. Double-click the sides of a video to skip 10 seconds.</p><button class="primary" id="dismiss-hint">Got it</button></div>');$('#dismiss-hint').onclick=()=>{localStorage.setItem('gestureHint','1');$('#gesture-hint')?.remove();};}
+  const auto=document.createElement('button');auto.className='text-button autoplay-toggle';auto.id='autoplay-toggle';auto.textContent=state.autoplay&&!state.holdAutoplay?'Autoplay on':'Autoplay';auto.setAttribute('aria-pressed',String(!!(state.autoplay&&!state.holdAutoplay)));auto.onclick=()=>{state.autoplay=!state.autoplay;state.holdAutoplay=false;localStorage.setItem('autoplay',String(state.autoplay));renderFeed();};
+  const gridBtn=document.createElement('button');gridBtn.className='text-button';gridBtn.id='grid-toggle';gridBtn.setAttribute('aria-label','Show grid');gridBtn.textContent='Grid';gridBtn.onclick=()=>showGrid();
+  $('#thread-actions').before(gridBtn);$('#thread-actions').before(auto);
+  const v=$('#feed-video');
+  if(v){v.loop=!(state.autoplay&&!state.holdAutoplay);v.onended=()=>{if(state.autoplay&&!state.holdAutoplay)startCountdown(advanceAuto);};}
+  else if(state.autoplay&&!state.holdAutoplay){clearTimeout(viewTimer);viewTimer=setTimeout(()=>{if(serial===mediaGeneration&&state.autoplay&&!state.holdAutoplay)startCountdown(advanceAuto);},2500);}
+  stage.ondblclick=e=>{if(e.target.closest('button'))return;const rect=stage.getBoundingClientRect();const x=e.clientX-rect.left;if(v&&x<rect.width/3){v.currentTime=Math.max(0,v.currentTime-10);flash('−10s');}else if(v&&x>rect.width*2/3){v.currentTime=Math.min((v.duration||1e9)-0.1,v.currentTime+10);flash('+10s');}else savePosts([post]);};
+  const previousTouch=stage.ontouchend;stage.addEventListener('wheel',()=>{state.holdAutoplay=true;$('#up-next')?.remove();},{passive:true});
+}
+function flash(text){const node=document.createElement('div');node.className='save-pulse';node.textContent=text;$('#feed-stage')?.append(node);setTimeout(()=>node.remove(),700);}
+function startCountdown(done){let left=3;$('#up-next')?.remove();const node=document.createElement('button');node.id='up-next';node.className='up-next';node.textContent=`Up next in ${left}. Tap to cancel.`;$('#feed-stage')?.append(node);node.onclick=()=>{state.holdAutoplay=true;clearInterval(node.timer);node.remove();};node.timer=setInterval(()=>{left--;if(left<=0){clearInterval(node.timer);node.remove();done();}else node.textContent=`Up next in ${left}. Tap to cancel.`;},1000);}
+function advanceAuto(){if(!state.feed||state.holdAutoplay)return;if(state.index<state.feed.media.length-1){state.index++;renderFeed();}else if(state.autoplayThreads)switchThread(1);}
+function showGrid(){
+  const media=state.feed.media;const board=state.feed.media[0].board;
+  dialog(`<h2>All files</h2><p>${state.gridPick?state.gridSelected.size+' selected.':'Long-press a thumbnail to select files, then save them together.'}</p><div class="media-grid">${media.map((p,i)=>`<button class="grid-tile ${state.gridSelected.has(key(p))?'selected':''}" data-index="${i}"><img src="${p.blob?URL.createObjectURL(p.blob):`/media/${p.board||board}/${p.tim}s.jpg`}" alt="${escape(p.filename)}">${p.ext==='.webm'||p.ext==='.mp4'?'<span>Video</span>':''}</button>`).join('')}</div><div class="dialog-actions">${state.gridPick?`<button class="primary" id="save-grid">Save selected</button>`:''}<button class="secondary" id="close-grid">Close</button></div>`);
+  $('#close-grid').onclick=()=>{$('#dialog').close();state.gridPick=false;state.gridSelected.clear();};
+  $('#save-grid')?.addEventListener('click',()=>{const posts=media.filter(p=>state.gridSelected.has(key(p)));savePosts(posts);state.gridPick=false;state.gridSelected.clear();$('#dialog').close();});
+  $('#dialog').querySelectorAll('.grid-tile').forEach(tile=>{let timer;tile.onpointerdown=()=>{timer=setTimeout(()=>{state.gridPick=true;state.gridSelected.add(key(media[+tile.dataset.index]));showGrid();},450);};tile.onpointerup=()=>clearTimeout(timer);tile.onclick=()=>{const item=media[+tile.dataset.index];if(state.gridPick){state.gridSelected.has(key(item))?state.gridSelected.delete(key(item)):state.gridSelected.add(key(item));showGrid();}else{state.index=+tile.dataset.index;$('#dialog').close();renderFeed();}};});
+}
+function showQuotePreview(rows,id){
+  const row=rows.find(item=>item.id===id);const op=rows[0]?.id;const replies=rows.filter(item=>item.quotes.includes(id));
+  let node=$('#quote-preview');if(!node){$('#dialog-content').insertAdjacentHTML('beforeend','<aside id="quote-preview" class="quote-preview"></aside>');node=$('#quote-preview');}
+  node.innerHTML=`<strong>${id===op?'OP · ':''}>>${id}</strong>${row?.thumb?`<img src="${row.thumb}" alt="">`:''}${row?`<p>${escape(row.body)}</p>`:'<p>This post is unavailable. It may have been deleted.</p>'}${(row?.quotes||[]).map(q=>`<button data-quote="${q}">${q===op?'>>'+q+' · OP':'>>'+q}</button>`).join('')}${(row?.cross||[]).map(link=>`<em>Cross-thread ${escape(link)}</em>`).join('')}${replies.length?`<p>Replies: ${replies.map(item=>'>>'+item.id).join(' ')}</p>`:''}<button id="close-preview">Close preview</button>`;
+  node.querySelectorAll('[data-quote]').forEach(button=>button.onclick=()=>showQuotePreview(rows,Number(button.dataset.quote)));
+  $('#close-preview').onclick=()=>node.remove();
+}
+function applyTheme(choice){state.theme=choice;localStorage.setItem('theme',choice);const systemDark=matchMedia('(prefers-color-scheme: dark)').matches;const resolved=choice==='system'?(systemDark?'dark':'light'):choice;document.documentElement.dataset.theme=resolved;document.documentElement.style.colorScheme=resolved==='light'?'light':'dark';}
+function showSettings(){dialog(`<h2>Settings</h2><p>Appearance</p><div class="theme-options">${['dark','Dark','amoled','Black','light','Light','system','System'].reduce((html,item,i,all)=>i%2?html+`<button data-theme="${all[i-1]}" ${state.theme===all[i-1]?'aria-pressed="true"':''}>${item}</button>`:html,'')}</div><p>Autoplay is off until you turn it on. It advances after a file ends and can continue into the next thread.</p><label class="adult-option"><input type="checkbox" id="autoplay-setting" ${state.autoplay?'checked':''}>Autoplay files</label><label class="adult-option"><input type="checkbox" id="autoplay-threads" ${state.autoplayThreads?'checked':''}>Continue to the next thread</label><div class="dialog-actions"><button class="secondary" id="close-settings">Close</button></div>`);
+  $('#dialog').querySelectorAll('[data-theme]').forEach(button=>button.onclick=()=>{applyTheme(button.dataset.theme);showSettings();});
+  $('#autoplay-setting').onchange=e=>{state.autoplay=e.target.checked;state.holdAutoplay=false;localStorage.setItem('autoplay',String(state.autoplay));};
+  $('#autoplay-threads').onchange=e=>{state.autoplayThreads=e.target.checked;localStorage.setItem('autoplayThreads',String(state.autoplayThreads));};
+  $('#close-settings').onclick=()=>$('#dialog').close();
 }
 function move(delta){if(!state.feed||document.body.classList.contains('clean-video')||$('#dialog').open)return;const now=performance.now();if(now-lastMove<240)return;const index=state.index+delta;if(index<0||index>=state.feed.media.length){toast(index<0?'First item in this feed.':'You’ve reached the end of this thread.');return;}lastMove=now;state.index=index;renderFeed();}
 async function switchThread(direction){
@@ -279,7 +346,8 @@ async function discussion(board,thread,focus=null,loaded=null) {
       const html=new DOMParser().parseFromString(p.com||'', 'text/html');
       for (const br of html.querySelectorAll('br')) br.replaceWith('\n');
       const quotes=[...html.querySelectorAll('a[href]')].map(a=>/^#p(\d+)$/.exec(a.getAttribute('href'))).filter(Boolean).map(m=>Number(m[1]));
-      return {id:p.no,name:plain(p.name)||'Anonymous',body:html.body.textContent,quotes:[...new Set(quotes)]};
+      const cross=[...(p.com||'').matchAll(/boards\.4chan\.org\/([a-z0-9]+)\/thread\/(\d+)/g)].filter(m=>!(m[1]===board&&Number(m[2])===Number(thread))).map(m=>`>>>/${m[1]}/${m[2]}`);
+      return {id:p.no,name:plain(p.name)||'Anonymous',body:html.body.textContent,quotes:[...new Set(quotes)],cross:[...new Set(cross)],thumb:p.tim&&!p.filedeleted?`/media/${board}/${p.tim}s.jpg`:''};
     });
     const ids=new Set(rows.map(row=>row.id));
     function draw(full,jump=null) {
@@ -294,7 +362,7 @@ async function discussion(board,thread,focus=null,loaded=null) {
           const link=document.createElement('button');
           link.textContent='>>'+quote;
           link.disabled=!ids.has(quote);
-          link.onclick=()=>draw(true,quote);
+          link.onclick=()=>{const y=list.scrollTop;draw(true);showQuotePreview(rows,quote);const again=panel.querySelector('.discussion-list');if(again)again.scrollTop=y;};
           article.append(link);
         }
         list.append(article);
@@ -304,7 +372,7 @@ async function discussion(board,thread,focus=null,loaded=null) {
       $('#full-tab').onclick=()=>draw(true);
       $('#full-tab').setAttribute('aria-pressed',String(full));
       $('#refresh-posts').onclick=()=>discussion(board,thread,focus);
-      if(jump) $('#discussion-'+jump)?.scrollIntoView({block:'nearest'});
+      if(jump){const target=$('#discussion-'+jump);if(target)target.scrollIntoView({block:'nearest'});}
     }
     draw(!focus);
   } catch(error) { panel.textContent=error.message; }
@@ -330,7 +398,7 @@ function updateDownloadBanner(){let banner=$('#download-banner');if(state.tab!==
 let tileUrls=[];
 function clearTileUrls(){tileUrls.forEach(URL.revokeObjectURL);tileUrls=[];}
 function libraryThumbnail(p){const saved=state.saved.find(s=>s.key===p.key);const preview=saved?.thumb||(!['.webm','.mp4'].includes(p.ext)?saved?.blob:null);if(!preview)return thumbnail(p);const url=URL.createObjectURL(preview);tileUrls.push(url);return url;}
-const renderSaved=createLibrary({updateThread,state,main,$,icon,escape,bytes,groupThreads,threadKey,imageSource:libraryThumbnail,clearTileUrls,rememberScroll,restoreScroll,navigate,openSaved,openHistory,confirmBatchDelete,savePosts,updateDownloadBanner,sidebar,relativeTime,toast});
+const renderSaved=createLibrary({updateThread,state,main,$,icon,escape,bytes,groupThreads,threadKey,imageSource:libraryThumbnail,clearTileUrls,rememberScroll,restoreScroll,navigate,openSaved,openHistory,confirmBatchDelete,savePosts,updateDownloadBanner,sidebar,relativeTime,toast,saveWatches,chooseBoard,openThread,unseen,markSeen});
 function relativeTime(at){const minutes=Math.floor((Date.now()-at)/60000);if(minutes<1)return'Just now';if(minutes<60)return`${minutes}m ago`;if(minutes<1440)return`${Math.floor(minutes/60)}h ago`;return new Date(at).toLocaleDateString();}
 function openHistory(files,index=resumeIndex(files)){rememberScroll();clearMedia();const chosen=files[index];const scoped=state.history.filter(p=>threadKey(p)===threadKey(chosen)).sort((a,b)=>a.no-b.no);const order=state.feed?.history&&state.feed.media[0].board===chosen.board?state.feed.threadOrder:groupThreads(state.history).filter(g=>g.board===chosen.board).map(g=>g.key);state.feed={media:scoped.map(p=>state.saved.find(s=>s.key===p.key)||p),title:chosen.title,offline:false,history:true,threadOrder:order};state.index=Math.max(0,scoped.findIndex(p=>key(p)===key(chosen)));lastMove=-Infinity;renderFeed();}
 function confirmBatchDelete(keys,historyOnly=false){if(!keys.length){toast('There is nothing to remove.');return;}const total=state.saved.filter(p=>keys.includes(p.key)).reduce((n,p)=>n+p.blob.size,0);dialog(`<h2>${historyOnly?'Remove from history?':`Delete ${keys.length} saved file${keys.length===1?'':'s'}?`}</h2><p>${historyOnly?'Playback history and resume positions will be removed. Downloaded files stay in your library.':`${bytes(total)} will be removed from this device’s library. This cannot be undone.`}</p><div class="dialog-actions"><button class="secondary" id="cancel-batch">Cancel</button><button class="secondary danger" id="confirm-batch">${historyOnly?'Remove history':`Delete ${keys.length} files`}</button></div>`);$('#cancel-batch').onclick=()=>$('#dialog').close();$('#confirm-batch').onclick=async()=>{try{if(historyOnly){for(const k of keys)await stored('delete',k,'history');await refreshHistory();}else{await deleteSavedKeys(keys);await refreshSaved();}state.selected.clear();state.selecting=false;$('#dialog').close();renderSaved();toast(historyOnly?'History removed.':'Selected files deleted.');}catch{toast('Could not remove these items. Try again.');}};}
@@ -341,5 +409,6 @@ svgAll();
 refreshSaved().catch(()=>toast('Browser storage is unavailable. Saving may not work in private browsing.'));
 refreshHistory().catch(()=>{});
 if('serviceWorker'in navigator){let refreshing=false;navigator.serviceWorker.addEventListener('controllerchange',()=>{if(!refreshing){refreshing=true;location.reload();}});navigator.serviceWorker.register('/sw.js').catch(()=>{});}
-try{state.boards=(await api('boards.json')).boards;await chooseBoard(state.board);}
+applyTheme(state.theme);
+try{state.boards=(await api('boards.json')).boards;if(state.chosen.length)await chooseBoard(state.chosen.includes(state.board)?state.board:state.chosen[0]);else{state.loading=false;renderBrowse();}}
 catch(e){state.boards=[{board:'w',title:'Anime/Wallpapers',ws_board:1},{board:'wg',title:'Wallpapers/General',ws_board:1}];state.loading=false;renderBrowse(e.message);}

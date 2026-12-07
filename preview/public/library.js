@@ -1,7 +1,16 @@
-export function createLibrary({updateThread,state,main,$,icon,escape,bytes,groupThreads,threadKey,imageSource,clearTileUrls,rememberScroll,restoreScroll,navigate,openSaved,openHistory,confirmBatchDelete,savePosts,updateDownloadBanner,sidebar,relativeTime,toast}) {
+export function createLibrary({updateThread,state,main,$,icon,escape,bytes,groupThreads,threadKey,imageSource,clearTileUrls,rememberScroll,restoreScroll,navigate,openSaved,openHistory,confirmBatchDelete,savePosts,updateDownloadBanner,sidebar,relativeTime,toast,saveWatches,chooseBoard,openThread,unseen,markSeen}) {
   const views=new Map();
   return function renderSaved(){
     clearTileUrls();
+    if(state.libraryMode==='watching'){
+      const items=state.watches||[];
+      main.innerHTML=`<header class="page-top"><div><h1>Library</h1><p>${items.length} watched threads</p></div></header><div class="library-tabs"><button class="library-tab" id="saved-tab">Downloads</button><button class="library-tab" id="history-tab">Recently watched</button><button class="library-tab active" id="watch-tab">Watching</button></div>${items.length?`<div class="watch-list">${items.map(item=>`<article class="watch-row"><button data-open-watch="${item.board}_${item.thread}"><h3>${escape(item.title)}</h3><p>/${item.board}/ #${item.thread}${item.dead?' · Unavailable':item.archived?' · Archived':unseen(item)?' · New replies':''}</p></button><button data-drop-watch="${item.board}_${item.thread}">Stop watching</button></article>`).join('')}</div>`:'<div class="empty-state"><h2>No watched threads</h2><p>Watch a thread from its media options. New replies show up here.</p></div>'}`;
+      $('#saved-tab').onclick=()=>{state.libraryMode='saved';renderSaved();};
+      $('#history-tab').onclick=()=>{state.libraryMode='history';renderSaved();};
+      main.querySelectorAll('[data-open-watch]').forEach(button=>button.onclick=()=>{const item=items.find(row=>`${row.board}_${row.thread}`===button.dataset.openWatch);state.watches=state.watches.map(row=>row===item?markSeen(row):row);saveWatches();chooseBoard(item.board).then(()=>openThread(item.thread));});
+      main.querySelectorAll('[data-drop-watch]').forEach(button=>button.onclick=()=>{state.watches=state.watches.filter(row=>`${row.board}_${row.thread}`!==button.dataset.dropWatch);saveWatches();renderSaved();});
+      return;
+    }
     const groups=groupThreads(state.saved),recent=state.libraryMode==='history';
     const folder=recent?null:groups.find(g=>g.key===state.libraryThread);
     if(!recent&&!folder)state.libraryThread='';
@@ -12,7 +21,7 @@ export function createLibrary({updateThread,state,main,$,icon,escape,bytes,group
     const total=state.saved.reduce((n,p)=>n+p.blob.size,0);
     const selectLabel=root?'Select threads':'Select files';
     main.innerHTML=`<header class="page-top"><div><h1>Library</h1><p>${groups.length} ${groups.length===1?"thread":"threads"} / ${state.saved.length} ${state.saved.length===1?"file":"files"} / ${bytes(total)} on this device</p></div>${folder?`<button class="text-button" id="play-folder">${icon('play')}${folder.files.some(p=>watched.has(p.key))?'Resume thread':'Play thread'}</button>`:''}</header>
-      <div class="library-tabs"><button class="library-tab ${!recent?'active':''}" id="saved-tab">Downloads</button><button class="library-tab ${recent?'active':''}" id="history-tab">Recently watched</button></div>
+      <div class="library-tabs"><button class="library-tab ${!recent?'active':''}" id="saved-tab">Downloads</button><button class="library-tab ${recent?'active':''}" id="history-tab">Recently watched</button><button class="library-tab" id="watch-tab">Watching</button></div>
       ${folder?`<div class="folder-navigation"><button class="text-button" id="all-saved-threads">${icon('arrow')}All threads</button><button class="text-button" id="update-folder">Update thread</button><button class="text-button danger-text" id="delete-folder">${icon('trash')}Delete thread</button></div><div class="folder-heading"><h2>${escape(folder.title)}</h2><p>/${folder.board}/ &nbsp; #${folder.thread} / ${folder.files.length} files / ${bytes(folder.bytes)}</p></div>`:''}
       <div class="library-organize"><h2>${root?'Saved threads':recent?'Watch history':'Saved files'}</h2>${source.length?'<button class="text-button" id="library-disclosure" aria-controls="library-controls">Filter &amp; select</button>':''}</div><section id="library-controls" hidden><div class="library-tools"><label class="search-field">${icon('search')}<input id="saved-search" placeholder="${recent?'Search history…':root?'Search saved threads…':'Search files…'}" aria-label="Search library" value="${escape(view.query)}"></label>
       ${root||recent?`<select id="saved-sort" aria-label="Sort library"><option value="recent">${recent?'Last watched':'Newest threads'}</option><option value="oldest">Oldest first</option><option value="board">By board</option></select><select id="library-board" aria-label="Filter saved boards"><option value="">All boards</option>${[...new Set(source.map(p=>p.board))].sort().map(b=>`<option value="${b}">/${b}/</option>`).join('')}</select>`:''}
@@ -63,6 +72,7 @@ export function createLibrary({updateThread,state,main,$,icon,escape,bytes,group
     function up(){rememberScroll();state.libraryThread='';state.selecting=false;state.selected.clear();renderSaved();}
     $('#saved-tab').onclick=()=>{rememberScroll();state.libraryMode='saved';state.libraryThread='';state.selecting=false;state.selected.clear();renderSaved();};
     $('#history-tab').onclick=()=>{rememberScroll();state.libraryMode='history';state.selecting=false;state.selected.clear();renderSaved();};
+    $('#watch-tab').onclick=()=>{rememberScroll();state.libraryMode='watching';state.selecting=false;state.selected.clear();renderSaved();};
     $('#select-files').onclick=()=>{rememberScroll();state.selecting=!state.selecting;state.selected.clear();renderSaved();};
     $('#all-saved-threads')?.addEventListener('click',up);
     $('#play-folder')?.addEventListener('click',()=>{rememberScroll();openSaved(folder.files);});

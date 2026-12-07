@@ -1,6 +1,10 @@
 package dev.chanflow.app
 
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import coil.compose.AsyncImage
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -19,7 +23,10 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import kotlinx.coroutines.CancellationException
 
-data class DiscussionPost(val id: Long, val name: String, val body: String, val quotes: List<Long>)
+data class DiscussionPost(
+    val id: Long, val name: String, val body: String, val quotes: List<Long>,
+    val cross: List<String> = emptyList(), val thumb: String? = null,
+)
 data class DiscussionTarget(val board: String, val thread: Long, val post: Long? = null)
 
 @Composable
@@ -40,7 +47,9 @@ internal fun DiscussionDialog(vm: FlowViewModel, target: DiscussionTarget, close
     var refresh by remember { mutableIntStateOf(0) }
     var full by remember(target) { mutableStateOf(target.post == null) }
     var jump by remember(target) { mutableStateOf<Long?>(null) }
+    var preview by remember(target) { mutableStateOf<List<Long>>(emptyList()) }
     val scroll = rememberLazyListState()
+    BackHandler(enabled = preview.isNotEmpty()) { preview = preview.dropLast(1) }
     LaunchedEffect(target, refresh) {
         error = null
         try { posts = vm.app.api.discussion(target.board, target.thread) }
@@ -70,19 +79,47 @@ internal fun DiscussionDialog(vm: FlowViewModel, target: DiscussionTarget, close
                 Text("Loading discussion…", color = Gray, modifier = Modifier.padding(start = 12.dp))
             }
             if (!full && posts.isNotEmpty() && visible.none { it.id != target.post }) Text("No replies quote this post.", color = Gray, modifier = Modifier.padding(top = 16.dp))
-            LazyColumn(state = scroll, contentPadding = PaddingValues(top = 12.dp, bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            LazyColumn(state = scroll, modifier = Modifier.weight(1f), contentPadding = PaddingValues(top = 12.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 items(visible, key = { it.id }) { post ->
                     Surface(color = androidx.compose.ui.graphics.Color(0xFF141513), shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(14.dp)) {
                             Text("${post.name}  #${post.id}", color = Sage, fontWeight = FontWeight.Medium, fontSize = 13.sp)
                             if (post.body.isNotBlank()) Text(post.body, color = Paper, fontSize = 15.sp, lineHeight = 22.sp, modifier = Modifier.padding(top = 8.dp))
+                            val op = posts.firstOrNull()?.id
                             post.quotes.forEach { quote ->
                                 val exists = posts.any { it.id == quote }
-                                TextButton(enabled = exists, onClick = { full = true; jump = quote }, contentPadding = PaddingValues(horizontal = 0.dp)) {
-                                    Text(if (exists) "Go to >>$quote" else ">>$quote unavailable")
+                                TextButton(onClick = { preview = preview + quote }, contentPadding = PaddingValues(horizontal = 0.dp)) {
+                                    Text(buildString {
+                                        append(if (exists) ">>$quote" else ">>$quote unavailable")
+                                        if (quote == op) append("  · OP")
+                                    })
                                 }
                             }
+                            post.cross.forEach { link -> Text("Cross-thread $link", color = Gray, fontSize = 13.sp) }
+                            val replies = posts.filter { post.id in it.quotes }.map { it.id }
+                            if (replies.isNotEmpty()) Text("Replies: " + replies.joinToString(" ") { ">>$it" }, color = Sage, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
                         }
+                    }
+                }
+            }
+            preview.lastOrNull()?.let { id ->
+                val quoted = posts.firstOrNull { it.id == id }
+                val op = posts.firstOrNull()?.id
+                Surface(color = Color(0xFF10110E), shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
+                    Column(Modifier.padding(14.dp)) {
+                        Text(if (id == op) "OP  >>$id" else ">>$id", color = Sage, fontWeight = FontWeight.SemiBold)
+                        if (quoted == null) Text("This post is unavailable. It may have been deleted.", color = Gray, modifier = Modifier.padding(top = 8.dp))
+                        else {
+                            quoted.thumb?.let { AsyncImage(model = it, contentDescription = null, modifier = Modifier.padding(top = 8.dp).height(120.dp).clip(RoundedCornerShape(8.dp))) }
+                            if (quoted.body.isNotBlank()) Text(quoted.body, color = Paper, modifier = Modifier.padding(top = 8.dp))
+                            quoted.quotes.forEach { nested ->
+                                TextButton(onClick = { preview = preview + nested }) { Text(if (nested == op) ">>$nested  · OP" else ">>$nested") }
+                            }
+                            quoted.cross.forEach { link -> Text("Cross-thread $link", color = Gray, fontSize = 13.sp) }
+                            val replies = posts.filter { id in it.quotes }.map { it.id }
+                            if (replies.isNotEmpty()) Text("Replies: " + replies.joinToString(" ") { ">>$it" }, color = Sage, fontSize = 13.sp)
+                        }
+                        TextButton(onClick = { preview = preview.dropLast(1) }) { Text(if (preview.size > 1) "Back" else "Close preview") }
                     }
                 }
             }

@@ -97,15 +97,48 @@ class ChanApi(private val client: OkHttpClient) {
         }
     }
 
+    /** Null when this board has no archive. An empty list is a real, empty archive. */
+    suspend fun archive(board: String): List<Long>? = withContext(Dispatchers.IO) {
+        require(MediaRules.board(board))
+        try {
+            val rows = JSONObject(json("$board/archive.json", 300_000)).optJSONArray("threads") ?: return@withContext emptyList()
+            (0 until rows.length()).map { rows.getLong(it) }.filter { it > 0 }
+        } catch (e: IOException) {
+            if (e.message?.contains("expired") == true || e.message?.contains("404") == true) null else throw e
+        }
+    }
+
+    suspend fun threadCard(board: String, thread: Long): ThreadCard = withContext(Dispatchers.IO) {
+        require(MediaRules.board(board) && thread > 0)
+        val posts = JSONObject(json("$board/thread/$thread.json")).getJSONArray("posts")
+        val op = posts.getJSONObject(0)
+        val text = plain(op.optString("com"))
+        val title = plain(op.optString("sub")).ifBlank { text.lineSequence().firstOrNull()?.take(100).orEmpty() }.ifBlank { "Thread #$thread" }
+        val thumb = if (op.has("tim") && op.optInt("filedeleted") != 1) "https://i.4cdn.org/$board/${op.getLong("tim")}s.jpg" else null
+        ThreadCard(board, thread, title, text, thumb, op.optInt("replies"), op.optInt("images"), op.optInt("tn_w"), op.optInt("tn_h"))
+    }
+
+    internal suspend fun pulse(board: String, thread: Long): ThreadPulse = withContext(Dispatchers.IO) {
+        val card = threadCard(board, thread)
+        val posts = JSONObject(json("$board/thread/$thread.json")).getJSONArray("posts")
+        ThreadPulse(card.title, card.replies, card.images, posts.getJSONObject(0).optInt("archived") == 1)
+    }
+
     suspend fun discussion(board: String, thread: Long): List<DiscussionPost> = withContext(Dispatchers.IO) {
         require(MediaRules.board(board) && thread > 0)
         val posts = JSONObject(json("$board/thread/$thread.json")).getJSONArray("posts")
         (0 until posts.length()).map { i ->
             val p = posts.getJSONObject(i)
-            val body = Html.fromHtml(p.optString("com"), Html.FROM_HTML_MODE_LEGACY)
-            val quotes = body.getSpans(0, body.length, android.text.style.URLSpan::class.java)
-                .mapNotNull { link -> Regex("#p([0-9]+)").matchEntire(link.url)?.groupValues?.get(1)?.toLongOrNull() }.distinct()
-            DiscussionPost(p.getLong("no"), plain(p.optString("name", "Anonymous")), body.toString().trim(), quotes)
+            val raw = p.optString("com")
+            val body = Html.fromHtml(raw, Html.FROM_HTML_MODE_LEGACY)
+            val quotes = Regex("href=\"#p(\\d+)\"").findAll(raw).map { it.groupValues[1].toLong() }.distinct().toList()
+            val cross = Regex("boards\\.4chan\\.org/([a-z0-9]{1,12})/thread/(\\d+)").findAll(raw).mapNotNull {
+                val targetBoard = it.groupValues[1]
+                val targetThread = it.groupValues[2].toLong()
+                if (targetBoard == board && targetThread == thread) null else ">>>/$targetBoard/$targetThread"
+            }.distinct().toList()
+            val thumb = if (p.has("tim") && p.optInt("filedeleted") != 1) "https://i.4cdn.org/$board/${p.getLong("tim")}s.jpg" else null
+            DiscussionPost(p.getLong("no"), plain(p.optString("name", "Anonymous")), body.toString().trim(), quotes, cross, thumb)
         }
     }
 

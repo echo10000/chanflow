@@ -3,6 +3,8 @@ package dev.chanflow.app
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.staggeredgrid.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -34,6 +36,7 @@ internal fun Library(vm: FlowViewModel, jobs: List<WorkInfo>, onDelete: (List<Me
     var updating by remember { mutableStateOf<SavedThread?>(null) }
     updating?.let { UpdateThreadDialog(vm, it) { updating = null } }
     var recent by rememberSaveable { mutableStateOf(false) }
+    var watching by rememberSaveable { mutableStateOf(false) }
     var queries by rememberSaveable { mutableStateOf(mapOf<String, String>()) }
     var filter by rememberSaveable { mutableStateOf("All") }
     var oldest by rememberSaveable { mutableStateOf(false) }
@@ -79,15 +82,21 @@ internal fun Library(vm: FlowViewModel, jobs: List<WorkInfo>, onDelete: (List<Me
             }
         }
         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-            listOf("Downloads", "Recently watched").forEachIndexed { index, label ->
-                SegmentedButton(selected = recent == (index == 1), shape = SegmentedButtonDefaults.itemShape(index, 2),
+            listOf("Downloads", "Recently watched", "Watching").forEachIndexed { index, label ->
+                val badge = if (index == 2) vm.watches.count { it.unseen } else 0
+                SegmentedButton(selected = if (watching) index == 2 else recent == (index == 1) && index != 2, shape = SegmentedButtonDefaults.itemShape(index, 3),
                     colors = SegmentedButtonDefaults.colors(activeContainerColor = Sage, activeContentColor = SageInk, activeBorderColor = Sage,
                         inactiveContainerColor = Color.Transparent, inactiveContentColor = Gray, inactiveBorderColor = Line),
-                    onClick = { recent = index == 1; if (!recent) up(); selected = emptySet(); selecting = false },
-                    icon = {}) { Text(label, fontSize = 14.sp) }
+                    onClick = {
+                        watching = index == 2; recent = index == 1
+                        if (index == 0) up()
+                        if (watching) vm.refreshWatches()
+                        selected = emptySet(); selecting = false
+                    },
+                    icon = {}) { Text(if (badge > 0) "$label $badge" else label, fontSize = 13.sp) }
             }
         }
-        if (folder != null) {
+        if (folder != null && !watching) {
             Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 TextButton(onClick = ::up, modifier = Modifier.heightIn(min = 48.dp)) {
                     Icon(Icons.AutoMirrored.Outlined.ArrowBack, null, Modifier.size(18.dp))
@@ -101,7 +110,7 @@ internal fun Library(vm: FlowViewModel, jobs: List<WorkInfo>, onDelete: (List<Me
             Text(folder.title, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text("/${folder.board}/  #${folder.thread} / ${folder.files.size} files / ${size(folder.bytes)}", color = Gray, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp, bottom = 4.dp))
         }
-        if (source.isNotEmpty()) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        if (source.isNotEmpty() && !watching) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(if (root) "Saved threads" else if (recent) "Watch history" else "Saved files",
                 style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
             TextButton(onClick = { toolsOpen = !toolsOpen }, modifier = Modifier.heightIn(min = 48.dp),
@@ -145,7 +154,8 @@ internal fun Library(vm: FlowViewModel, jobs: List<WorkInfo>, onDelete: (List<Me
         DownloadStatus(jobs, vm)
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
-        if (visible.isEmpty()) Empty(if (recent) "Media you watch will appear here with its resume position."
+        if (watching) WatchingList(vm)
+        else if (visible.isEmpty()) Empty(if (recent) "Media you watch will appear here with its resume position."
             else if (vm.saved.isEmpty()) "Save a file or a whole thread. Your downloads will be organized here by thread." else "Nothing matches this filter.",
             if (!recent && vm.saved.isEmpty()) "Explore threads" else null,
             icon = if (recent) Icons.Outlined.History else if (vm.saved.isEmpty()) Icons.Outlined.BookmarkBorder else Icons.Outlined.SearchOff) { vm.navigate("browse") }
@@ -186,6 +196,30 @@ internal fun Library(vm: FlowViewModel, jobs: List<WorkInfo>, onDelete: (List<Me
                 }
             }
         }
+        }
+    }
+}
+
+@Composable
+private fun WatchingList(vm: FlowViewModel) {
+    if (vm.watches.isEmpty()) Empty("Threads you watch show up here, with a count when they get new replies or files.", "Explore threads", icon = Icons.Outlined.Visibility) { vm.navigate("browse") }
+    else LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        items(vm.watches, key = { it.key }) { item ->
+            Surface(color = SurfaceRaised, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth().clickable {
+                vm.chooseBoard(item.board)
+                vm.openThread(ThreadCard(item.board, item.thread, item.title, "", null, item.replies, item.images))
+            }) {
+                Column(Modifier.padding(14.dp)) {
+                    Text(item.title, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text("/${item.board}/  #${item.thread}" + when {
+                        item.dead -> "  / Unavailable"
+                        item.archived -> "  / Archived"
+                        item.unseen -> "  / ${item.replies - item.seenReplies} new replies"
+                        else -> ""
+                    }, color = if (item.unseen) Sage else Gray, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
+                    TextButton(onClick = { vm.unwatch(item.board, item.thread) }) { Text("Stop watching") }
+                }
+            }
         }
     }
 }

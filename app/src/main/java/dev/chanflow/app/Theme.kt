@@ -14,10 +14,18 @@ import androidx.compose.material3.Shapes
 import androidx.compose.material3.Text
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.WindowCompat
+import androidx.activity.ComponentActivity
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -26,50 +34,47 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-internal val Ink = Color(0xFF111210)
-internal val Paper = Color(0xFFEDEDE6)
-internal val Gray = Color(0xFFB7B6AB)
-internal val Sage = Color(0xFFBED69F)
-internal val Line = Color(0xFF34362F)
-internal val Danger = Color(0xFFE7B5A0)
-internal val PaperInk = Color(0xFF20231D)
-internal val Masthead = Color(0xFFE7E6D7)
-internal val SurfaceRaised = Color(0xFF1C1E1A)
-internal val SageInk = Color(0xFF1C2616)
-
-private val Palette = darkColorScheme(
-    primary = Sage,
-    onPrimary = SageInk,
-    primaryContainer = Color(0xFF2C3A24),
-    onPrimaryContainer = Color(0xFFD7E8C8),
-    secondary = Color(0xFFD5C7A8),
-    onSecondary = Color(0xFF241E12),
-    secondaryContainer = Color(0xFF3A3426),
-    onSecondaryContainer = Color(0xFFF0E6D0),
-    tertiary = Sage,
-    onTertiary = SageInk,
-    background = Ink,
-    onBackground = Paper,
-    surface = Ink,
-    onSurface = Paper,
-    surfaceVariant = SurfaceRaised,
-    onSurfaceVariant = Gray,
-    surfaceContainerLowest = Color(0xFF0C0D0B),
-    surfaceContainerLow = Color(0xFF161714),
-    surfaceContainer = SurfaceRaised,
-    surfaceContainerHigh = Color(0xFF242622),
-    surfaceContainerHighest = Color(0xFF2E302B),
-    outline = Line,
-    outlineVariant = Color(0xFF3E4038),
-    error = Danger,
-    onError = Color(0xFF2C1610),
-    errorContainer = Color(0xFF3D2922),
-    onErrorContainer = Color(0xFFF6D5C6),
-    inverseSurface = Masthead,
-    inverseOnSurface = PaperInk,
-    inversePrimary = Color(0xFF3E5230),
-    scrim = Color(0xCC000000),
+internal data class FlowPalette(
+    val ink: Color, val paper: Color, val gray: Color, val sage: Color, val line: Color,
+    val danger: Color, val paperInk: Color, val masthead: Color, val surface: Color, val sageInk: Color,
+    val dark: Boolean, val scheme: androidx.compose.material3.ColorScheme,
 )
+
+private fun palette(ink: Color, paper: Color, gray: Color, sage: Color, line: Color, danger: Color, paperInk: Color, masthead: Color, surface: Color, sageInk: Color, dark: Boolean) =
+    FlowPalette(ink, paper, gray, sage, line, danger, paperInk, masthead, surface, sageInk, dark,
+        (if (dark) darkColorScheme() else lightColorScheme()).copy(
+            primary = sage, onPrimary = sageInk, primaryContainer = if (dark) Color(0xFF2C3A24) else Color(0xFFD7E8C8),
+            onPrimaryContainer = if (dark) Color(0xFFD7E8C8) else Color(0xFF1C2616),
+            secondary = sage, onSecondary = sageInk, background = ink, onBackground = paper, surface = ink, onSurface = paper,
+            surfaceVariant = surface, onSurfaceVariant = gray, surfaceContainerLowest = ink, surfaceContainerLow = surface,
+            surfaceContainer = surface, surfaceContainerHigh = surface, surfaceContainerHighest = surface,
+            outline = line, outlineVariant = line, error = danger, onError = if (dark) Color(0xFF2C1610) else Color.White,
+            inverseSurface = masthead, inverseOnSurface = paperInk,
+        ))
+
+private val DarkPalette = palette(Color(0xFF111210), Color(0xFFEDEDE6), Color(0xFFB7B6AB), Color(0xFFBED69F), Color(0xFF34362F), Color(0xFFE7B5A0), Color(0xFF20231D), Color(0xFFE7E6D7), Color(0xFF1C1E1A), Color(0xFF1C2616), true)
+private val AmoledPalette = palette(Color.Black, Color(0xFFEDEDE6), Color(0xFFB7B6AB), Color(0xFFBED69F), Color(0xFF2A2A2A), Color(0xFFE7B5A0), Color(0xFF20231D), Color(0xFFE7E6D7), Color(0xFF0A0A0A), Color(0xFF1C2616), true)
+private val LightPalette = palette(Color(0xFFF4F1E6), Color(0xFF1C2118), Color(0xFF5E5C54), Color(0xFF3E6B34), Color(0xFFD9D4C4), Color(0xFF9C4A32), Color(0xFF20231D), Color(0xFFE7E6D7), Color(0xFFFFFCF5), Color(0xFFF4F1E6), false)
+
+private val LocalFlowPalette = staticCompositionLocalOf { DarkPalette }
+
+internal val Ink: Color @Composable @ReadOnlyComposable get() = LocalFlowPalette.current.ink
+internal val Paper: Color @Composable @ReadOnlyComposable get() = LocalFlowPalette.current.paper
+internal val Gray: Color @Composable @ReadOnlyComposable get() = LocalFlowPalette.current.gray
+internal val Sage: Color @Composable @ReadOnlyComposable get() = LocalFlowPalette.current.sage
+internal val Line: Color @Composable @ReadOnlyComposable get() = LocalFlowPalette.current.line
+internal val Danger: Color @Composable @ReadOnlyComposable get() = LocalFlowPalette.current.danger
+internal val PaperInk: Color @Composable @ReadOnlyComposable get() = LocalFlowPalette.current.paperInk
+internal val Masthead: Color @Composable @ReadOnlyComposable get() = LocalFlowPalette.current.masthead
+internal val SurfaceRaised: Color @Composable @ReadOnlyComposable get() = LocalFlowPalette.current.surface
+internal val SageInk: Color @Composable @ReadOnlyComposable get() = LocalFlowPalette.current.sageInk
+
+internal fun paletteFor(choice: String, systemDark: Boolean): FlowPalette = when (choice) {
+    "amoled" -> AmoledPalette
+    "light" -> LightPalette
+    "system" -> if (systemDark) DarkPalette else LightPalette
+    else -> DarkPalette
+}
 
 private val FlowTypography = Typography(
     displaySmall = TextStyle(fontFamily = FontFamily.Serif, fontSize = 36.sp, lineHeight = 40.sp, letterSpacing = (-1).sp),
@@ -96,8 +101,18 @@ private val FlowShapes = Shapes(
 )
 
 @Composable
-internal fun FlowTheme(content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = Palette, typography = FlowTypography, shapes = FlowShapes, content = content)
+internal fun FlowTheme(choice: String, content: @Composable () -> Unit) {
+    val palette = paletteFor(choice, androidx.compose.foundation.isSystemInDarkTheme())
+    val view = LocalView.current
+    if (!view.isInEditMode) SideEffect {
+        val window = (view.context as? ComponentActivity)?.window ?: return@SideEffect
+        val controller = WindowCompat.getInsetsController(window, view)
+        controller.isAppearanceLightStatusBars = !palette.dark
+        controller.isAppearanceLightNavigationBars = !palette.dark
+    }
+    CompositionLocalProvider(LocalFlowPalette provides palette) {
+        MaterialTheme(colorScheme = palette.scheme, typography = FlowTypography, shapes = FlowShapes, content = content)
+    }
 }
 
 @Composable

@@ -12,7 +12,7 @@ const png=Buffer.from(await page.evaluate(()=>{const c=document.createElement('c
 let appended = false;
 const counts=new Map();
 function postsFor(thread){return Array.from({length:thread===70?40:(thread===42&&appended?5:4)},(_,i)=>({no:thread*1000+i+1,tim:100000+(thread-42)*100+i+1,ext:i<2?'.webm':'.png',filename:`fixture-${thread}-${i+1}`,w:320,h:180,fsize:i<2?video.length:png.length,com:`Post ${i+1}`,sub:i===0?`Thread ${thread}`:''}));}
-await page.route('**/api/**',route=>{const path=new URL(route.request().url()).pathname;let body;if(path.endsWith('boards.json'))body={boards:[{board:'w',title:'Playback fixtures',ws_board:1},{board:'g',title:'Technology',ws_board:1}]};else if(path.endsWith('catalog.json'))body=[{threads:Array.from({length:40},(_,i)=>({...postsFor(42+i)[0],no:42+i,images:42+i===70?39:3,replies:4}))}];else {
+await page.route('**/api/**',route=>{const path=new URL(route.request().url()).pathname;let body;if(path.endsWith('boards.json'))body={boards:[{board:'w',title:'Playback fixtures',ws_board:1},{board:'g',title:'Technology',ws_board:1}]};else if(path.endsWith('catalog.json'))body=[{threads:Array.from({length:40},(_,i)=>({...postsFor(42+i)[0],no:42+i,images:42+i===70?39:3,replies:4}))}];else if(path.endsWith('archive.json'))body={threads:[]};else {
   const posts=postsFor(Number(path.match(/thread\/(\d+)/)[1]));
   posts.push({no:99001,com:'<a href="#p42002">&gt;&gt;42002</a><br>Text-only reply'});
   body={posts};
