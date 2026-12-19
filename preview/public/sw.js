@@ -1,4 +1,4 @@
-const SHELL = 'chanflow-shell-v11';
+const SHELL = 'chanflow-shell-v12';
 self.addEventListener('install', event => { event.waitUntil(caches.open(SHELL).then(cache => cache.addAll(['/','/app.js','/preload.js','/groups.js','/library.js','/boards.js','/watches.js','/style.css']))); self.skipWaiting(); });
 self.addEventListener('activate', event => { event.waitUntil((async()=>{for(const key of await caches.keys())if(key!==SHELL&&key.startsWith('chanflow-shell-'))await caches.delete(key);await self.clients.claim();})()); });
 self.addEventListener('fetch', event => {

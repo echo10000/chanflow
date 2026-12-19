@@ -41,6 +41,19 @@ async function checkCatalogReturn(phone){
 }
 try{
   await page.goto('http://127.0.0.1:4173');await page.locator('.thread-card').first().waitFor();
+  await page.getByRole('button',{name:'Show list',exact:true}).click();
+  await page.locator('.reading-list .thread-title p').first().waitFor();
+  await page.reload();
+  await page.locator('.reading-list').waitFor();
+  await page.getByRole('button',{name:'Search topics',exact:true}).click();
+  await page.getByLabel('Filter threads').fill('Thread 42');
+  assert.equal(await page.locator('.catalog-item:visible').count(),1);
+  await page.getByLabel('Filter threads').press('Escape');
+  await page.getByRole('button',{name:'Show gallery',exact:true}).click();
+  await page.locator('[data-options="42"]').click();
+  await page.getByRole('button',{name:'Watch thread',exact:true}).click();
+  await page.locator('[data-options="42"]').click();
+  await page.getByRole('button',{name:'Stop watching',exact:true}).click();
   await page.locator('[data-options="43"]').click();
   await page.locator('[data-hide="43"]').click();
   await page.reload();

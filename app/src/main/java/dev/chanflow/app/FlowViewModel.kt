@@ -25,6 +25,14 @@ class FlowViewModel(application: Application) : AndroidViewModel(application) {
     var browsingArchive by mutableStateOf(false); private set
     internal var watches by mutableStateOf(WatchedThreads.parse(preferences.getString("watchedThreads", null))); private set
     var theme by mutableStateOf(preferences.getString("theme", "dark") ?: "dark"); private set
+    var listView by mutableStateOf(preferences.getBoolean("catalogList", false))
+        private set
+
+    fun toggleCatalogView() {
+        listView = !listView
+        preferences.edit().putBoolean("catalogList", listView).apply()
+    }
+
     var autoplay by mutableStateOf(preferences.getBoolean("autoplay", false)); private set
     var autoplayThreads by mutableStateOf(preferences.getBoolean("autoplayThreads", false)); private set
     var lockEnabled by mutableStateOf(preferences.getBoolean("appLock", false)); private set

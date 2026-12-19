@@ -43,8 +43,8 @@ internal data class FlowPalette(
 private fun palette(ink: Color, paper: Color, gray: Color, sage: Color, line: Color, danger: Color, paperInk: Color, masthead: Color, surface: Color, sageInk: Color, dark: Boolean) =
     FlowPalette(ink, paper, gray, sage, line, danger, paperInk, masthead, surface, sageInk, dark,
         (if (dark) darkColorScheme() else lightColorScheme()).copy(
-            primary = sage, onPrimary = sageInk, primaryContainer = if (dark) Color(0xFF2C3A24) else Color(0xFFD7E8C8),
-            onPrimaryContainer = if (dark) Color(0xFFD7E8C8) else Color(0xFF1C2616),
+            primary = sage, onPrimary = sageInk, primaryContainer = if (dark) Color(0xFF482418) else Color(0xFFFFDBCF),
+            onPrimaryContainer = if (dark) Color(0xFFFFDBCF) else Color(0xFF2B1109),
             secondary = sage, onSecondary = sageInk, background = ink, onBackground = paper, surface = ink, onSurface = paper,
             surfaceVariant = surface, onSurfaceVariant = gray, surfaceContainerLowest = ink, surfaceContainerLow = surface,
             surfaceContainer = surface, surfaceContainerHigh = surface, surfaceContainerHighest = surface,
@@ -52,9 +52,9 @@ private fun palette(ink: Color, paper: Color, gray: Color, sage: Color, line: Co
             inverseSurface = masthead, inverseOnSurface = paperInk,
         ))
 
-private val DarkPalette = palette(Color(0xFF111210), Color(0xFFEDEDE6), Color(0xFFB7B6AB), Color(0xFFBED69F), Color(0xFF34362F), Color(0xFFE7B5A0), Color(0xFF20231D), Color(0xFFE7E6D7), Color(0xFF1C1E1A), Color(0xFF1C2616), true)
-private val AmoledPalette = palette(Color.Black, Color(0xFFEDEDE6), Color(0xFFB7B6AB), Color(0xFFBED69F), Color(0xFF2A2A2A), Color(0xFFE7B5A0), Color(0xFF20231D), Color(0xFFE7E6D7), Color(0xFF0A0A0A), Color(0xFF1C2616), true)
-private val LightPalette = palette(Color(0xFFF4F1E6), Color(0xFF1C2118), Color(0xFF5E5C54), Color(0xFF3E6B34), Color(0xFFD9D4C4), Color(0xFF9C4A32), Color(0xFF20231D), Color(0xFFE7E6D7), Color(0xFFFFFCF5), Color(0xFFF4F1E6), false)
+private val DarkPalette = palette(Color(0xFF101114), Color(0xFFF6F5F2), Color(0xFFB1B4BC), Color(0xFFFF9069), Color(0xFF303238), Color(0xFFE7B5A0), Color(0xFF16171A), Color(0xFFF5F4F1), Color(0xFF1D1F24), Color(0xFF2B1109), true)
+private val AmoledPalette = palette(Color.Black, Color(0xFFF6F5F2), Color(0xFFB1B4BC), Color(0xFFFF9069), Color(0xFF2A2A2A), Color(0xFFE7B5A0), Color(0xFF16171A), Color(0xFFF5F4F1), Color(0xFF0A0A0A), Color(0xFF2B1109), true)
+private val LightPalette = palette(Color(0xFFF7F7F9), Color(0xFF18191D), Color(0xFF585C68), Color(0xFFB23A12), Color(0xFFDADCE2), Color(0xFF9C4A32), Color(0xFF16171A), Color(0xFFF5F4F1), Color(0xFFFFFFFF), Color(0xFFF7F7F9), false)
 
 private val LocalFlowPalette = staticCompositionLocalOf { DarkPalette }
 
@@ -77,10 +77,10 @@ internal fun paletteFor(choice: String, systemDark: Boolean): FlowPalette = when
 }
 
 private val FlowTypography = Typography(
-    displaySmall = TextStyle(fontFamily = FontFamily.Serif, fontSize = 36.sp, lineHeight = 40.sp, letterSpacing = (-1).sp),
-    headlineLarge = TextStyle(fontFamily = FontFamily.Serif, fontSize = 32.sp, lineHeight = 36.sp, letterSpacing = (-0.8).sp),
-    headlineMedium = TextStyle(fontFamily = FontFamily.Serif, fontSize = 28.sp, lineHeight = 32.sp, letterSpacing = (-0.6).sp),
-    headlineSmall = TextStyle(fontFamily = FontFamily.Serif, fontSize = 24.sp, lineHeight = 28.sp, letterSpacing = (-0.4).sp),
+    displaySmall = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Bold, fontSize = 36.sp, lineHeight = 40.sp, letterSpacing = (-1).sp),
+    headlineLarge = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Bold, fontSize = 32.sp, lineHeight = 36.sp, letterSpacing = (-0.8).sp),
+    headlineMedium = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Bold, fontSize = 28.sp, lineHeight = 32.sp, letterSpacing = (-0.6).sp),
+    headlineSmall = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Bold, fontSize = 24.sp, lineHeight = 28.sp, letterSpacing = (-0.4).sp),
     titleLarge = TextStyle(fontWeight = FontWeight.SemiBold, fontSize = 20.sp, lineHeight = 26.sp, letterSpacing = (-0.3).sp),
     titleMedium = TextStyle(fontWeight = FontWeight.SemiBold, fontSize = 16.sp, lineHeight = 22.sp, letterSpacing = (-0.2).sp),
     titleSmall = TextStyle(fontWeight = FontWeight.Medium, fontSize = 14.sp, lineHeight = 20.sp),

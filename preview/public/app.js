@@ -6,6 +6,8 @@ import {pinWatch, unseen, applyPulse, markSeen} from './watches.js';
 const preloader=new MediaPreloader();
 const $ = selector => document.querySelector(selector);
 const icons = {
+  list:'<path d="M9 5h12M9 12h12M9 19h12M3 5h1M3 12h1M3 19h1"/>',
+  close:'<path d="M5 5l14 14M5 19L19 5"/>',
   grid:'<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
   bookmark:'<path d="M6 4h12v17l-6-4-6 4z"/>',plus:'<path d="M12 5v14M5 12h14"/>',
   arrow:'<path d="m14 5-7 7 7 7"/>',down:'<path d="m5 9 7 7 7-7"/>',up:'<path d="m5 15 7-7 7 7"/>',
@@ -29,9 +31,10 @@ const key = post => `${post.board}_${post.no}`;
 const bytes = n => n>=1048576?`${(n/1048576).toFixed(1)} MB`:`${Math.round(n/1024)} KB`;
 const main = $('#main'), app = $('#app');
 const state = {tab:'browse',board:localStorage.getItem('board')||'wsg',chosen:parseBoards(localStorage.getItem('chosenBoards')),boards:[],threads:[],limit:24,feed:null,index:0,saved:[],history:[],libraryThread:'',libraryMode:'saved',watchedFilter:'all',selecting:false,selected:new Set(),muted:true,fill:false,loading:false,threadLoading:false,queue:[],job:null,failed:[],allowAdult:localStorage.getItem('adult')==='true',theme:localStorage.getItem('theme')||'dark',autoplay:localStorage.getItem('autoplay')==='true',autoplayThreads:localStorage.getItem('autoplayThreads')==='true',watches:JSON.parse(localStorage.getItem('watchedThreads')||'[]'),archive:false,archiveIds:[],holdAutoplay:false,grid:false,gridPick:false,gridSelected:new Set(),chrome:true};
+let listView = localStorage.getItem('catalogView') === 'list';
 const scrollMemory=new Map(),boardSnapshots=new Map(),threadPositions=new Map();
 let lastThreadMove=-Infinity;
-function routeKey(){return `${app.classList.contains('phone')?'phone':'desktop'}:${state.tab==='browse'?'board:'+state.board:state.libraryMode==='history'?'history':'saved:'+(state.libraryThread||'threads')}`;}
+function routeKey(){return `${app.classList.contains('phone')?'phone':'desktop'}:${state.tab==='browse'?'board:'+state.board+':'+listView:state.libraryMode==='history'?'history':'saved:'+(state.libraryThread||'threads')}`;}
 function rememberScroll(){if(state.feed)return;scrollMemory.set(routeKey(),{windowY:window.scrollY,mainY:main.scrollTop});if(state.tab==='browse'&&!state.loading&&state.threads.length)boardSnapshots.set(state.board,{threads:state.threads,limit:state.limit,filter:$('#thread-search')?.value||''});}
 function restoreScroll(){const route=routeKey(),position=scrollMemory.get(route)||{windowY:0,mainY:0};const apply=()=>{if(!state.feed&&routeKey()===route){window.scrollTo(0,position.windowY);main.scrollTop=position.mainY;}};apply();requestAnimationFrame(apply);}
 function resumeIndex(files){const wanted=threadPositions.get(threadKey(files[0]));return Math.max(0,files.findIndex(p=>key(p)===wanted));}
@@ -92,39 +95,106 @@ async function chooseBoard(id,refresh=false){rememberScroll();state.chosen=addBo
   try{const pages=await api(`${id}/catalog.json`);if(generation!==requestGeneration)return;state.threads=pages.flatMap(p=>p.threads);state.loading=false;renderBrowse();probeArchive(id);}
   catch(e){if(generation!==requestGeneration)return;state.loading=false;renderBrowse(e.message);}
 }
+function catalogCard(t) {
+  const board=t.board||state.board;
+  const caption=plain(t.com);
+  const title=plain(t.sub)||caption.split('\n')[0].slice(0,100)||`Thread #${t.no}`;
+  const files=(t.images||0)+(t.tim?1:0);
+  const watch=state.watches.find(item=>item.board===board&&item.thread===t.no);
+  const tag=watch&&unseen(watch)?'New replies':board!==state.board?`/${board}/`:!files?'Text thread':'';
+  return `<article class="catalog-item ${t.tim?'has-cover':'text-only'}" data-source="${board}">
+    <button class="thread-card" data-thread="${t.no}">
+      ${t.tim?`<div class="thread-cover"><img src="/media/${board}/${t.tim}s.jpg" alt="" loading="lazy" decoding="async"></div>`:''}
+      <div class="thread-title">${tag?`<span class="thread-tag">${escape(tag)}</span>`:''}
+        <h3>${escape(title)}</h3>
+        ${caption&&caption!==title?`<p>${escape(caption.slice(0,320))}</p>`:''}
+      </div>
+    </button>
+    <div class="catalog-actions">
+      <button data-read="${t.no}" aria-label="Read thread, ${t.replies||0} replies">${icon('chat')}${t.replies||0}</button>
+      ${files?`<span title="${files} files">${icon(t.ext==='.webm'?'play':'image')}${files}</span>`:''}
+      <button data-options="${t.no}" aria-label="Options for thread ${t.no}">${icon('more')}</button>
+    </div>
+  </article>`;
+}
+
 function renderBrowse(error=''){
-  const catalog=state.threads.filter(t=>!hiddenThreads.has(state.board+'_'+t.no));
+  const catalog=state.threads.filter(t=>!hiddenThreads.has((t.board||state.board)+'_'+t.no));
   const b=state.boards.find(b=>b.board===state.board);
-  main.innerHTML=`<header class="page-top board-masthead"><span class="board-stamp">/${escape(state.board)}/</span><div class="board-title"><h1>${escape(b?.title||`/${state.board}/`)}</h1><p>${state.threads.length?`${state.threads.length} active threads`:''}</p></div><div class="mast-actions"><button class="text-button" id="hidden-threads" ${hiddenThreads.size ? '' : 'hidden'}>Hidden threads</button><button class="text-button" id="refresh-board" aria-label="Refresh threads">${icon('refresh')}</button></div></header>
+  const query=boardSnapshots.get(state.board)?.filter||'';
+  const modeLabel=listView?'Show gallery':'Show list';
+  main.innerHTML=`<header class="page-top board-masthead">
+    <div class="board-title"><h1>${escape(b?.title||`/${state.board}/`)}</h1>
+      <p>${state.archive?'Archived threads':state.threads.length?`${state.threads.length} active threads`:''}${b?.ws_board?' · SFW':''}</p>
+    </div>
+    <div class="mast-actions">
+      <button class="text-button" id="hidden-threads" ${hiddenThreads.size?'':'hidden'}>Hidden threads</button>
+      <button id="topic-toggle" aria-label="Search topics" title="Search topics" aria-expanded="${Boolean(query)}">${icon('search')}</button>
+      <button id="view-toggle" aria-label="${modeLabel}" title="${modeLabel}">${icon(listView?'grid':'list')}</button>
+      <button id="refresh-board" title="Refresh threads" aria-label="Refresh threads">${icon('refresh')}</button>
+    </div>
+    </header>
     <div class="board-scroller"><div class="board-row">${shortBoards().map(b=>`<button class="board-chip ${b.board===state.board?'selected':''}" data-board="${b.board}"><strong>/${b.board}/</strong></button>`).join('')}</div>${state.hasArchive&&!state.archive?'<button class="board-chip" id="open-archive">Archive</button>':''}${state.archive?'<button class="board-chip" id="close-archive">Live</button>':''}<button class="board-chip" id="more-boards">${icon('plus')}</button></div>
-    <div class="section-heading"><h2>${state.archive?'Archived threads':'Latest threads'}</h2>${b?.ws_board&&!state.archive?'<span class="safe">SFW</span>':''}<label class="search-field">${icon('search')}<input class="thread-search" id="thread-search" placeholder="${state.archive?'Search the archive…':'Search topics…'}" aria-label="Filter threads"></label>${state.archive?'':'<button class="text-button" id="search-all">Search my boards</button>'}</div>
-    ${!state.chosen.length?`<div class="empty-state"><h2>Add a board</h2><p>Your shortcuts are empty. Add the boards you actually read.</p><button class="primary" id="add-board-empty">Find a board</button></div>`:error?`<div class="error-message">${escape(error)} <button class="text-button" id="retry-board">Try again</button></div>`:state.loading?'<div class="loading-state"><span class="spinner"></span>Loading threads…</div>':!catalog.length?'<div class="empty-state"><h2>No threads to show</h2><p>Choose another board or refresh to try again.</p></div>':`<div class="thread-grid">${catalog.slice(0,state.limit).map(t=>{
-      const title=plain(t.sub)||plain(t.com).split('\n')[0].slice(0,100)||`Thread #${t.no}`;
-      const ratio=Math.min(2.1,Math.max(.65,(t.w||t.tn_w||240)/(t.h||t.tn_h||180)));
-      return `<article class="catalog-item"><button class="thread-card ${!t.tim&&!t.images?'text-thread':''}" data-thread="${t.no}"><div class="thread-cover" style="--ratio:${ratio}">${t.tim?`<img src="/media/${state.board}/${t.tim}s.jpg" alt="" loading="lazy" decoding="async">`:''}${t.ext==='.webm'?'<span class="file-type">VIDEO</span>':''}<span class="media-count">${t.tim||t.images?icon('image')+((t.images||0)+(t.tim?1:0))+((t.images||0)+(t.tim?1:0)===1?' file':' files'):icon('chat')+'Text thread'}</span></div><h3>${escape(title)}</h3></button><div class="catalog-actions"><button data-read="${t.no}" aria-label="Read thread, ${t.replies||0} replies">${icon('chat')}${t.replies||0} replies</button><button data-options="${t.no}" aria-label="Options for thread ${t.no}">${icon('more')}</button></div></article>`;
-    }).join('')}</div>${state.limit<catalog.length?'<button id="load-more" class="load-more">Show more threads</button>':''}`}`;
+    <div class="section-heading" ${query?'':'hidden'}><label class="search-field">${icon('search')}<input class="thread-search" id="thread-search" placeholder="${state.archive?'Search the archive…':'Search topics…'}" aria-label="Filter threads"></label>${state.archive?'':'<button class="text-button" id="search-all">Search my boards</button>'}</div>
+    ${!state.chosen.length?`<div class="empty-state"><h2>Add a board</h2><p>Your shortcuts are empty. Add the boards you actually read.</p><button class="primary" id="add-board-empty">Find a board</button></div>`:error?`<div class="error-message">${escape(error)} <button class="text-button" id="retry-board">Try again</button></div>`:state.loading?'<div class="loading-state"><span class="spinner"></span>Loading threads…</div>':!catalog.length?'<div class="empty-state"><h2>No threads to show</h2><p>Choose another board or refresh to try again.</p></div>':`<div class="thread-grid ${listView?'reading-list':'gallery'}">${catalog.slice(0,state.limit).map(catalogCard).join('')}</div>${state.limit<catalog.length?'<button id="load-more" class="load-more">Show more threads</button>':''}`}`;
+  $('#view-toggle').onclick=()=>{
+    rememberScroll();
+    listView=!listView;
+    localStorage.setItem('catalogView',listView?'list':'gallery');
+    renderBrowse();
+    $('#view-toggle').focus({preventScroll:true});
+  };
+  const search=$('#thread-search');
+  const toggle=$('#topic-toggle');
+  function showSearch(open) {
+    main.querySelector('.section-heading').hidden=!open;
+    toggle.setAttribute('aria-expanded',String(open));
+    toggle.innerHTML=icon(open?'close':'search');
+    if(open) search.focus();
+    else {
+      search.value='';
+      search.dispatchEvent(new Event('input'));
+      rememberScroll();
+      toggle.focus();
+    }
+  }
+  toggle.onclick=()=>showSearch(toggle.getAttribute('aria-expanded')!=='true');
+  search.onkeydown=event=>{if(event.key==='Escape')showSearch(false);};
   main.querySelectorAll('[data-board]').forEach(e=>e.onclick=()=>chooseBoard(e.dataset.board));
   $('#more-boards').setAttribute('aria-label','Find a board');$('#more-boards').onclick=showBoards;
   $('#open-archive')?.addEventListener('click',openArchive);$('#close-archive')?.addEventListener('click',()=>{state.archive=false;renderBrowse();});
   $('#add-board-empty')?.addEventListener('click',showBoards);
   $('#search-all')?.addEventListener('click',searchMyBoards);
   $('#hidden-threads').onclick=showHidden;
-  main.querySelectorAll('[data-read]').forEach(button=>button.onclick=()=>discussion(state.board, Number(button.dataset.read)));
+  main.querySelectorAll('[data-read]').forEach(button=>button.onclick=()=>discussion(button.closest('article').dataset.source, Number(button.dataset.read)));
   main.querySelectorAll('[data-options]').forEach(button=>button.onclick=()=>{
     const id=Number(button.dataset.options);
     const title=button.closest('article').querySelector('h3').textContent;
-    dialog(`<h2>${escape(title)}</h2><button class="secondary" data-hide="${id}">Hide thread</button>`);
-    $('#dialog [data-hide]').onclick=()=>{ $('#dialog').close(); hideThread(id); };
+    const board=button.closest('article').dataset.source;
+    const thread=catalog.find(t=>t.no===id&&(t.board||state.board)===board);
+    const watched=state.watches.some(item=>item.board===board&&item.thread===id);
+    dialog(`<h2>${escape(title)}</h2><div class="dialog-actions"><button class="secondary" data-hide="${id}">Hide thread</button><button class="primary" id="watch-catalog">${watched?'Stop watching':'Watch thread'}</button></div>`);
+    $('#watch-catalog').onclick=()=>{
+      const replies=thread.replies||0, images=thread.images||0;
+      state.watches=watched?state.watches.filter(item=>item.board!==board||item.thread!==id)
+        :pinWatch(state.watches,{board,thread:id,title,replies,images,seenReplies:replies,seenImages:images,dead:false,archived:state.archive});
+      saveWatches();
+      $('#dialog').close();
+      toast(watched?'Stopped watching this thread.':'Watching this thread.');
+    };
+    $('#dialog [data-hide]').onclick=()=>{ $('#dialog').close(); hideThread(id,board); };
   });
   $('#refresh-board').onclick=()=>chooseBoard(state.board,true);$('#retry-board')?.addEventListener('click',()=>chooseBoard(state.board,true));
   $('#load-more')?.addEventListener('click',()=>{rememberScroll();state.limit+=24;const view=boardSnapshots.get(state.board);if(view)view.limit=state.limit;renderBrowse();});
   main.querySelectorAll('[data-thread]').forEach(e=>e.onclick=()=>{
-    const id=Number(e.dataset.thread), thread=catalog.find(t=>t.no===id);
-    if(thread && !thread.tim && !thread.images) discussion(state.board,id);
+    const id=Number(e.dataset.thread), board=e.closest("article").dataset.source;
+    const thread=catalog.find(t=>t.no===id&&(t.board||state.board)===board);
+    if(thread && !thread.tim && !thread.images) discussion(board,id);
     else openThread(id,false,thread.board||state.board);
   });
   $('#thread-search').oninput=e=>{const q=e.target.value.toLowerCase();let shown=0;main.querySelectorAll('.catalog-item').forEach(item=>{const card=item.querySelector('.thread-card');const title=card.querySelector('h3');const original=title.dataset.title||title.textContent;title.dataset.title=original;const safe=q.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');title.innerHTML=q?escape(original).replace(new RegExp(safe,'ig'),m=>`<mark class="hit">${m}</mark>`):escape(original);const hit=!q||`${original} ${card.textContent}`.toLowerCase().includes(q);item.hidden=!hit;if(hit)shown++;});$('#topic-empty')?.remove();if(q&&!shown){main.insertAdjacentHTML('beforeend','<div class="empty-state" id="topic-empty"><h2>No matching threads</h2><p>Nothing in this list mentions that.</p><button class="primary" id="clear-topic">Clear search</button></div>');$('#clear-topic').onclick=()=>{$('#thread-search').value='';$('#thread-search').oninput({target:$('#thread-search')});};}};
-  $('#thread-search').value=boardSnapshots.get(state.board)?.filter||'';$('#thread-search').oninput({target:$('#thread-search')});
+  if(query) toggle.innerHTML=icon('close');
+  $('#thread-search').value=query;$('#thread-search').oninput({target:$('#thread-search')});
   sidebar();restoreScroll();
 }
 function showBoards(){
@@ -181,7 +251,7 @@ function renderFeed(){
     <button id="exit-clean" aria-label="Exit fullscreen">×</button><div class="feed-rail">${video?rail("expand","expand","Expand"):""}${video?rail('volume',state.muted?'mute':'volume',state.muted?'Unmute':'Mute'):''}${rail('save',saved?'check':'download',saved?'Saved':'Save',saved?'saved':'')}${rail('post','chat','Discussion')}</div></div>
     <footer class="feed-caption"><div class="caption-text"><h3>${escape(post.filename)}${escape(post.ext)}</h3><p>${escape(post.caption||`${post.width||post.w||'?'} × ${post.height||post.h||'?'} · ${bytes(post.fsize||post.blob?.size||0)}`)}</p><span class="next-status" id="next-status"></span></div><button class="icon-button" id="media-options" aria-label="Media options">${icon('more')}</button><div class="feed-position"><button id="prev-media" class="icon-button" aria-label="Previous media">${icon('up')}</button><span class="position-label">${state.index+1} / ${state.feed.media.length}</span><button id="next-media" class="icon-button" aria-label="Next media">${icon('down')}</button></div></footer><div class="feed-hint">Scroll or press ↑ ↓ to browse${video?' · Click video to pause':''}</div></section>`;
   $('#back-feed').onclick=()=>navigate(state.tab);$('#prev-media').onclick=()=>move(-1);$('#next-media').onclick=()=>move(1);$('#thread-actions').onclick=threadActions;
-  main.querySelector('.feed-header').insertAdjacentHTML('afterend','<div class="thread-navigation"><button class="text-button" id="prev-thread" aria-label="Previous thread">← Previous</button><span class="nav-hint">Up and down for files · Left and right for threads</span><button class="text-button" id="next-thread" aria-label="Next thread">Next →</button></div>');
+  main.querySelector('.feed-header').insertAdjacentHTML('afterend','<div class="thread-navigation"><button class="text-button" id="prev-thread" aria-label="Previous thread">← Previous</button><span class="nav-hint">Threads</span><button class="text-button" id="next-thread" aria-label="Next thread">Next →</button></div>');
   $('#prev-thread').onclick=()=>switchThread(-1);$('#next-thread').onclick=()=>switchThread(1);
   const boardLink=main.querySelector('.feed-header p');boardLink.textContent=`/${post.board}/ / ${post.blob?'Saved on this device':'Thread #'+post.thread}`;boardLink.setAttribute('role','button');boardLink.tabIndex=0;boardLink.setAttribute('aria-label','Choose board');boardLink.onclick=showBoards;boardLink.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();showBoards();}};
   if(!state.feed.offline&&!state.feed.history){const batch=document.createElement('button');batch.className='text-button batch-save';batch.setAttribute('aria-label','Save whole thread');batch.title='Save whole thread';batch.innerHTML=icon('download')+'<span>Save thread</span>';batch.onclick=threadActions;$('#thread-actions').before(batch);}
@@ -262,9 +332,9 @@ function persistHidden() {
   localStorage.setItem('hiddenThreads', JSON.stringify([...hiddenThreads]));
   renderBrowse();
 }
-function hideThread(id) {
+function hideThread(id,board=state.board) {
   rememberScroll();
-  const identity = state.board + '_' + id;
+  const identity = board + '_' + id;
   hiddenThreads.add(identity);
   persistHidden();
   toast('Thread hidden. ');

@@ -240,13 +240,15 @@ private fun SavedThreadCard(group: SavedThread, watched: Int, selecting: Boolean
             Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(52.dp).background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color.Transparent, Color(0xCC111210)))))
             if (selecting) Checkbox(checked = selected, onCheckedChange = null, modifier = Modifier.align(Alignment.TopStart).padding(4.dp))
             else IconButton(onClick = onDelete, modifier = Modifier.align(Alignment.TopEnd)) {
-                Icon(Icons.Outlined.DeleteOutline, "Delete saved thread ${group.key}", Modifier.size(18.dp).background(Color(0xCC111210), CircleShape).padding(6.dp), tint = Paper)
+                Icon(Icons.Outlined.DeleteOutline, "Delete saved thread ${group.key}", Modifier.size(34.dp).background(Color(0xCC111210), CircleShape).padding(7.dp), tint = Color.White)
             }
-            Text("${group.files.size} files", color = Paper, fontSize = 12.sp,
+            Text("${group.files.size} files", color = Color.White, fontSize = 12.sp,
                 modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp).background(Color(0xE6121210), CircleShape).padding(horizontal = 10.dp, vertical = 4.dp))
         }
         Text(group.title, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 20.sp, modifier = Modifier.padding(top = 10.dp, bottom = 4.dp))
         Text("/${group.board}/  #${group.thread} / ${size(group.bytes)}", color = Gray, fontSize = 13.sp)
+        LinearProgressIndicator(progress = { watched.toFloat() / group.files.size.coerceAtLeast(1) },
+            color = Sage, trackColor = Line, modifier = Modifier.padding(top = 8.dp).fillMaxWidth().height(3.dp))
         Text("$watched / ${group.files.size} watched", color = Sage, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
     }
 }

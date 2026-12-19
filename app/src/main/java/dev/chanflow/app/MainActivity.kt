@@ -42,6 +42,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -153,14 +154,14 @@ private fun FlowUi(vm: FlowViewModel = viewModel()) {
         }
     }, topBar = {
         if (vm.feed == null) Column(Modifier.fillMaxWidth().safeTop()) {
-            Row(Modifier.fillMaxWidth().height(64.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("chanflow", style = MaterialTheme.typography.titleLarge, letterSpacing = (-0.8).sp,
-                    modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { vm.navigate("browse") }.padding(horizontal = 8.dp, vertical = 8.dp))
-                Text("//", color = Sage, fontSize = 16.sp, modifier = Modifier.padding(start = 2.dp))
-                Spacer(Modifier.width(12.dp))
+            Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.weight(1f).clickable { vm.navigate("browse") }, verticalAlignment = Alignment.CenterVertically) {
+                    Text("//", color = Sage, fontSize = 26.sp, fontWeight = FontWeight.Black, letterSpacing = (-2).sp)
+                    Text("chanflow", fontSize = 20.sp, fontWeight = FontWeight.Bold, letterSpacing = (-1).sp,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 5.dp))
+                }
                 DestinationTab("Explore", vm.tab == "browse") { vm.navigate("browse") }
                 DestinationTab("Library", vm.tab == "saved") { vm.navigate("saved") }
-                Spacer(Modifier.weight(1f))
                 IconButton(onClick = { settings = true }) { Icon(Icons.Outlined.Settings, "Settings", tint = Gray) }
             }
             HorizontalDivider(color = Line)
@@ -196,7 +197,7 @@ private fun FlowUi(vm: FlowViewModel = viewModel()) {
 
 @Composable
 private fun DestinationTab(label: String, selected: Boolean, onClick: () -> Unit) {
-    TextButton(onClick = onClick, modifier = Modifier.height(48.dp), contentPadding = PaddingValues(horizontal = 12.dp),
+    TextButton(onClick = onClick, modifier = Modifier.height(48.dp), contentPadding = PaddingValues(horizontal = 8.dp),
         colors = ButtonDefaults.textButtonColors(contentColor = if (selected) Paper else Gray)) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
             Text(label, fontSize = 15.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
@@ -212,49 +213,63 @@ private fun Browse(vm: FlowViewModel, onBoards: () -> Unit) {
     val rows = if (vm.loading || vm.error != null) emptyList() else vm.threads.filter {
         "${it.board}_${it.id}" !in vm.hidden && "${it.title} ${it.caption}".contains(filter, ignoreCase = true)
     }
+    var searching by rememberSaveable(vm.board) { mutableStateOf(false) }
+    val searchFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+    fun closeSearch() {
+        searching = false
+        filter = ""
+        vm.clearCross()
+    }
+    BackHandler(enabled = searching) { closeSearch() }
     Column(Modifier.fillMaxSize()) {
-        Column(Modifier.padding(horizontal = 16.dp)) {
-            Row(Modifier.fillMaxWidth().padding(top = 16.dp)
-                .background(Masthead, RoundedCornerShape(16.dp)).padding(16.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                Text("/${vm.board}/", color = Color(0xFF33482E), fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold, fontSize = 16.sp,
-                    modifier = Modifier.heightIn(min = 48.dp).border(1.dp, Color(0xFF9FA693), RoundedCornerShape(10.dp))
-                        .clickable(onClickLabel = "Choose board", onClick = onBoards)
-                        .padding(horizontal = 12.dp)
-                        .wrapContentHeight(Alignment.CenterVertically))
-                Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
-                    Text(vm.boards.firstOrNull { it.id == vm.board }?.title ?: "/${vm.board}/", color = PaperInk,
-                        fontFamily = FontFamily.Serif, fontSize = 28.sp, lineHeight = 32.sp, letterSpacing = (-0.6).sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Text("${vm.threads.size} active threads", color = Color(0xFF51584B), fontSize = 13.sp, modifier = Modifier.padding(top = 2.dp))
+        Column(Modifier.padding(horizontal = 12.dp)) {
+            Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f).clickable(onClickLabel = "Choose board", onClick = onBoards).padding(vertical = 6.dp)) {
+                    Text(vm.boards.firstOrNull { it.id == vm.board }?.title ?: "/${vm.board}/",
+                        fontWeight = FontWeight.Bold, fontSize = 24.sp, lineHeight = 27.sp,
+                        letterSpacing = (-.8).sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(if (vm.browsingArchive) "Archived threads" else "${vm.threads.size} active threads",
+                        color = Gray, style = MaterialTheme.typography.bodySmall)
                 }
-                IconButton(onClick = { vm.chooseBoard(vm.board, refresh = true) },
-                    modifier = Modifier.border(1.dp, Color(0xFFAEB3A4), CircleShape)) {
-                    Icon(Icons.Outlined.Refresh, "Refresh threads", tint = PaperInk)
+                IconButton(onClick = { if (searching) closeSearch() else searching = true }) {
+                    Icon(if (searching) Icons.Outlined.Close else Icons.Outlined.Search, if (searching) "Close search" else "Search topics")
+                }
+                IconButton(onClick = vm::toggleCatalogView) {
+                    Icon(if (vm.listView) Icons.Outlined.GridView else Icons.Outlined.ViewList,
+                        if (vm.listView) "Show gallery" else "Show list")
+                }
+                IconButton(onClick = { vm.chooseBoard(vm.board, refresh = true) }) {
+                    Icon(Icons.Outlined.Refresh, "Refresh threads", tint = Gray)
                 }
             }
-            LazyRow(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                items(vm.shortcuts()) { id ->
-                    val selected = id == vm.board
-                    Text("/$id/", color = if (selected) SageInk else Paper, fontFamily = FontFamily.Monospace,
-                        fontSize = 13.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                        modifier = Modifier.heightIn(min = 40.dp).clip(CircleShape).background(if (selected) Sage else Color(0xFF20221E))
-                            .clickable { vm.chooseBoard(id) }.padding(horizontal = 14.dp).wrapContentHeight(Alignment.CenterVertically))
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                LazyRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    items(vm.shortcuts()) { id ->
+                        val selected = id == vm.board
+                        Text("/$id/", color = if (selected) SageInk else Gray, fontFamily = FontFamily.Monospace,
+                            fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(if (selected) Sage else SurfaceRaised)
+                                .clickable { vm.chooseBoard(id) }.padding(horizontal = 13.dp, vertical = 10.dp))
+                    }
                 }
-                if (vm.hasArchive == true) item {
-                    Text("Archive", color = Paper, fontSize = 13.sp, modifier = Modifier.heightIn(min = 40.dp).clip(CircleShape)
-                        .border(1.dp, Line, CircleShape).clickable { vm.openArchive() }.padding(horizontal = 14.dp).wrapContentHeight(Alignment.CenterVertically))
+                if (vm.hasArchive == true) IconButton(onClick = {
+                    if (vm.browsingArchive) vm.chooseBoard(vm.board, refresh = true) else vm.openArchive()
+                }) {
+                    Icon(Icons.Outlined.Archive, if (vm.browsingArchive) "Live threads" else "Archive",
+                        tint = if (vm.browsingArchive) Sage else Gray)
                 }
-                item { IconButton(onClick = onBoards) { Icon(Icons.Outlined.Add, "Find a board", tint = Gray) } }
+                IconButton(onClick = onBoards) { Icon(Icons.Outlined.Add, "Find a board", tint = Paper) }
             }
-            if (vm.chosen.isNotEmpty()) {
-                Text(if (vm.browsingArchive) "Archived threads" else "Latest threads", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
+            Spacer(Modifier.height(6.dp))
+            if (searching) {
+                LaunchedEffect(Unit) { searchFocus.requestFocus() }
                 OutlinedTextField(value = filter, onValueChange = { filter = it; if (it.isBlank()) vm.clearCross() },
                     placeholder = { Text(if (vm.browsingArchive) "Search the archive…" else "Search topics…") },
                     leadingIcon = { Icon(Icons.Outlined.Search, null, tint = Gray) },
                     trailingIcon = { if (filter.isNotBlank()) IconButton(onClick = { filter = ""; vm.clearCross() }) { Icon(Icons.Outlined.Close, "Clear search") } },
                     singleLine = true, keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
                     keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { vm.rememberSearch(filter); if (!vm.browsingArchive && filter.isNotBlank()) vm.searchAcrossBoards(filter) }),
-                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                    modifier = Modifier.fillMaxWidth().focusRequester(searchFocus),
                     shape = RoundedCornerShape(12.dp), textStyle = MaterialTheme.typography.bodyMedium,
                     colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Sage, unfocusedBorderColor = Line,
                         focusedContainerColor = SurfaceRaised, unfocusedContainerColor = SurfaceRaised, cursorColor = Sage,
@@ -284,9 +299,9 @@ private fun Browse(vm: FlowViewModel, onBoards: () -> Unit) {
                 vm.error != null -> Empty(vm.error!!, "Try again", icon = Icons.Outlined.CloudOff) { vm.chooseBoard(vm.board) }
                 shown.isEmpty() -> Empty(if (filter.isNotBlank()) "No threads mention “${filter.trim()}”." else if (vm.browsingArchive) "This archive is empty." else "No matching threads. Try a different filter.",
                     if (filter.isNotBlank()) "Clear search" else null, icon = Icons.Outlined.SearchOff) { filter = "" ; vm.clearCross() }
-                else -> LazyVerticalStaggeredGrid(columns = StaggeredGridCells.Adaptive(160.dp), state = scroll,
-                    modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(14.dp), verticalItemSpacing = 18.dp,
+                else -> LazyVerticalStaggeredGrid(columns = if (vm.listView) StaggeredGridCells.Fixed(1) else StaggeredGridCells.Adaptive(144.dp), state = scroll,
+                    modifier = Modifier.fillMaxSize().padding(horizontal = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(7.dp), verticalItemSpacing = 7.dp,
                     contentPadding = PaddingValues(bottom = 28.dp)) {
                     items(shown, key = { "${it.board}_${it.id}" }) { row -> ThreadCard(vm, row, filter) }
                 }
@@ -299,42 +314,62 @@ private fun Browse(vm: FlowViewModel, onBoards: () -> Unit) {
 private fun ThreadCard(vm: FlowViewModel, row: dev.chanflow.app.ThreadCard, query: String = "") {
     var menuOpen by remember(row.id) { mutableStateOf(false) }
     val count = row.images + if (row.thumbnail != null) 1 else 0
-    val ratio = if (row.thumbWidth > 0 && row.thumbHeight > 0) (row.thumbWidth.toFloat() / row.thumbHeight).coerceIn(0.72f, 1.7f) else 1.3f
-    Column {
-        Column(Modifier.clip(RoundedCornerShape(12.dp)).clickable {
-            if (count == 0) vm.discussion = DiscussionTarget(row.board, row.id) else vm.openThread(row)
-        }) {
-            if (count == 0) Column(Modifier.fillMaxWidth().background(SurfaceRaised).padding(14.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Outlined.ChatBubbleOutline, null, Modifier.size(16.dp), tint = Sage)
-                    Text("Text thread", color = Sage, fontSize = 13.sp, modifier = Modifier.padding(start = 6.dp))
-                }
-                Highlighted(row.title, query, MaterialTheme.typography.bodyLarge.copy(fontFamily = FontFamily.Serif, fontSize = 20.sp, lineHeight = 26.sp), 4, modifier = Modifier.padding(top = 8.dp))
-            } else Box(Modifier.fillMaxWidth().aspectRatio(ratio).clip(RoundedCornerShape(12.dp)).background(Color(0xFF1A1C18))) {
-                if (row.thumbnail != null) AsyncImage(model = row.thumbnail, contentDescription = row.title,
-                    contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(48.dp)
-                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xCC111210)))))
-                Text(if (count == 1) "1 file" else "$count files", fontSize = 12.sp, color = Paper,
-                    modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp)
-                        .background(Color(0xE6121210), CircleShape).padding(horizontal = 10.dp, vertical = 4.dp))
-            }
-            if (count != 0) Highlighted(row.title, query, MaterialTheme.typography.titleSmall, 2, modifier = Modifier.padding(top = 10.dp, start = 2.dp, end = 2.dp))
-            vm.watchFor(row.board, row.id)?.takeIf { it.unseen }?.let {
-                Text("New replies", color = SageInk, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp).background(Sage, CircleShape).padding(horizontal = 8.dp, vertical = 3.dp))
-            }
+    val gallery = !vm.listView && row.thumbnail != null
+    val ratio = if (row.thumbWidth > 0 && row.thumbHeight > 0)
+        (row.thumbWidth.toFloat() / row.thumbHeight).coerceIn(.72f, 1.08f) else .9f
+    val foreground = if (gallery) Color.White else Paper
+    val accent = if (gallery) Color(0xFFFFB092) else Sage
+    val open = {
+        if (count == 0) vm.discussion = DiscussionTarget(row.board, row.id) else vm.openThread(row)
+    }
+    Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(SurfaceRaised).clickable(onClick = open)) {
+        if (gallery) {
+            AsyncImage(model = row.thumbnail, contentDescription = null, contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxWidth().aspectRatio(ratio))
+            Box(Modifier.matchParentSize().background(Brush.verticalGradient(
+                0f to Color.Transparent, .32f to Color.Transparent, .8f to Color(0xCC08090D), 1f to Color(0xF508090D))))
         }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = { vm.discussion = DiscussionTarget(row.board, row.id) }, modifier = Modifier.heightIn(min = 48.dp),
-                contentPadding = PaddingValues(horizontal = 4.dp)) {
-                Icon(Icons.Outlined.ChatBubbleOutline, null, Modifier.size(18.dp))
-                Text(" ${row.replies} replies", fontSize = 13.sp)
+        Row(Modifier.align(Alignment.BottomStart).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            if (vm.listView && row.thumbnail != null) {
+                AsyncImage(model = row.thumbnail, contentDescription = null, contentScale = ContentScale.Crop,
+                    modifier = Modifier.padding(start = 10.dp, top = 10.dp, bottom = 10.dp).size(96.dp).clip(RoundedCornerShape(8.dp)))
             }
-            Spacer(Modifier.weight(1f))
-            Box {
-                IconButton(onClick = { menuOpen = true }) { Icon(Icons.Outlined.MoreHoriz, "Thread options", tint = Gray) }
-                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }, containerColor = SurfaceRaised) {
-                    DropdownMenuItem(text = { Text("Hide thread") }, onClick = { menuOpen = false; vm.hide("${row.board}_${row.id}") })
+            Column(Modifier.weight(1f).padding(start = 12.dp, end = 4.dp, top = 12.dp)) {
+                val label = when {
+                    vm.watchFor(row.board, row.id)?.unseen == true -> "New replies"
+                    row.board != vm.board -> "/${row.board}/"
+                    count == 0 -> "Text thread"
+                    else -> null
+                }
+                if (label != null) Text(label, color = accent, style = MaterialTheme.typography.labelMedium)
+                Highlighted(row.title, query, MaterialTheme.typography.titleMedium.copy(color = foreground, lineHeight = 19.sp),
+                    if (gallery) 2 else 3, Modifier.padding(end = 8.dp))
+                if (vm.listView && row.caption.isNotBlank() && row.caption != row.title)
+                    Highlighted(row.caption, query, MaterialTheme.typography.bodySmall.copy(color = Gray), 2, Modifier.padding(top = 4.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = { vm.discussion = DiscussionTarget(row.board, row.id) },
+                        contentPadding = PaddingValues(0.dp), modifier = Modifier.defaultMinSize(minWidth = 44.dp)) {
+                        Icon(Icons.Outlined.ChatBubbleOutline, null, Modifier.size(15.dp), tint = foreground)
+                        Text(" ${row.replies}", color = foreground, fontSize = 12.sp,
+                            modifier = Modifier.semantics { contentDescription = "${row.replies} replies" })
+                    }
+                    if (count > 0) {
+                        Icon(Icons.Outlined.Collections, "Files", Modifier.padding(start = 4.dp).size(15.dp), tint = foreground)
+                        Text(" $count", color = foreground, fontSize = 12.sp)
+                    }
+                    Spacer(Modifier.weight(1f))
+                    Box {
+                        IconButton(onClick = { menuOpen = true }) { Icon(Icons.Outlined.MoreHoriz, "Thread options", tint = foreground) }
+                        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }, containerColor = SurfaceRaised) {
+                            val watching = vm.watchFor(row.board, row.id) != null
+                            DropdownMenuItem(text = { Text(if (watching) "Stop watching" else "Watch thread") }, onClick = {
+                                menuOpen = false
+                                if (watching) vm.unwatch(row.board, row.id)
+                                else vm.watchThread(row.board, row.id, row.title, row.replies, row.images)
+                            })
+                            DropdownMenuItem(text = { Text("Hide thread") }, onClick = { menuOpen = false; vm.hide("${row.board}_${row.id}") })
+                        }
+                    }
                 }
             }
         }
@@ -550,7 +585,7 @@ private fun Feed(vm: FlowViewModel, posts: List<MediaPost>, onBack: () -> Unit, 
                     Icon(Icons.Outlined.ChevronLeft, "Previous thread", Modifier.size(20.dp))
                     Text("Previous")
                 }
-                Text("Up and down for files", color = Gray, fontSize = 12.sp, textAlign = TextAlign.Center,
+                Text("Thread", color = Gray, fontSize = 12.sp, textAlign = TextAlign.Center,
                     maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                 TextButton(onClick = { switchThread(1) }, enabled = !vm.loading) {
                     Text("Next")
@@ -688,8 +723,8 @@ private fun Feed(vm: FlowViewModel, posts: List<MediaPost>, onBack: () -> Unit, 
                     color = Gray, maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 18.sp, modifier = Modifier.padding(top = 4.dp))
                 if (nextReady) Text("Next ready", color = Sage, fontSize = 12.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 6.dp))
             }
-            Text("${pager.settledPage + 1} / ${posts.size}", fontSize = 13.sp, color = Paper,
-                modifier = Modifier.padding(start = 12.dp).background(SurfaceRaised, CircleShape).border(1.dp, Line, CircleShape).padding(horizontal = 12.dp, vertical = 8.dp))
+            Text("${pager.settledPage + 1} / ${posts.size}", fontSize = 13.sp, color = Sage,
+                modifier = Modifier.padding(start = 12.dp))
             var showOptions by remember(current.key) { mutableStateOf(false) }
             Box {
                 IconButton(onClick = { showOptions = true }) { Icon(Icons.Outlined.MoreHoriz, "Media options") }
@@ -893,7 +928,7 @@ private fun Highlighted(text: String, query: String, style: androidx.compose.ui.
         var cursor = 0
         for (range in ranges) {
             if (range.first > cursor) append(text.substring(cursor, range.first))
-            withStyle(SpanStyle(background = Sage.copy(alpha = .45f), color = PaperInk)) {
+            withStyle(SpanStyle(background = Sage, color = SageInk)) {
                 append(text.substring(range.first, range.last + 1))
             }
             cursor = range.last + 1

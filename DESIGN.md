@@ -10,17 +10,17 @@ TikTok's desktop modular playback view. Primary references:
 https://www.cosmos.so/ , https://www.are.na/root/interface ,
 https://newsroom.tiktok.com/new-features-bring-tiktok-magic-to-desktop?lang=en
 
-The catalog pairs a warm paper board heading (#E7E6D7) with a charcoal canvas.
-Use serif type for page headings and text-only threads, sans serif for attachment
-titles and controls, and monospace for board codes. Sage (#BED69F) marks the
-selected board and interactive details.
+The reader uses charcoal (#101114), raised graphite (#1D1F24), cool gray
+(#B1B4BC), warm white (#F6F5F2), and orange (#FF9069). The light theme uses
+a deeper orange (#B23A12) for legibility. Reserve orange for active controls,
+progress, and the double slash in the wordmark. Use compact sans serif type
+for titles and monospace for board codes.
 
-Open media from the thumbnail or title. The reply count opens the discussion.
-Text-only threads open directly in reading view. Place Hide in each thread’s
-options menu. Give the player a short rail for frequent actions and keep sizing
-and file removal in the media options beside the caption. Downloads opens to
-thread folders with mosaic covers. Search, sorting, and selection share a
-disclosure above the collection. Recently watched has its own tab.
+Gallery covers carry a bottom fade so the thread title and controls stay
+legible. List view pairs thumbnails with post excerpts. Both views open the
+discussion from the reply count and offer Watch and Hide in the thread menu.
+Keep board shortcuts visible while searching. Show progress in saved folders
+and separate offline downloads, viewing history, and watched discussions.
 
 Navigation: up/down stays within a thread; left/right changes threads on the same
 board. Board changes are explicit via the board picker. Back restores the catalog or
