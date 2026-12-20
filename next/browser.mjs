@@ -1,0 +1,62 @@
+import {chromium} from 'playwright';
+import {readFile} from 'node:fs/promises';
+import assert from 'node:assert/strict';
+
+const browser=await chromium.launch(process.platform==='win32'?{executablePath:'C:/Program Files/Google/Chrome/Application/chrome.exe'}:{});
+try{
+  const page=await browser.newPage({viewport:{width:1220,height:810}});
+  const errors=[];
+  page.on('pageerror',e=>{errors.push(e.message);console.error(e.message);});
+  const video=await readFile(new URL('../preview/tests/fixtures/playback.webm',import.meta.url));
+  const image=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=','base64');
+  let count=3;
+  const downloads=[];
+  await page.route('**/*.json',route=>{
+    const path=new URL(route.request().url()).pathname;
+    const posts=Array.from({length:count},(_,i)=>({no:41+i,tim:100+i,ext:i===1?'.webm':'.png',filename:'item'+i,w:320,h:180,sub:'Test thread',com:i===0?'Hello':'&gt;&gt;41 reply'}));
+    const data=path.endsWith('catalog.json')?[{threads:[{...posts[0],images:count-1,replies:count-1}]}]:{posts};
+    return route.fulfill({json:data});
+  });
+  await page.route(/\/p\/\d+s?\.(png|jpg|webm)$/,route=>{
+    const path=new URL(route.request().url()).pathname;
+    if(!path.endsWith('jpg'))downloads.push(path);
+    const movie=path.endsWith('webm');
+    return route.fulfill({body:movie?video:image,contentType:movie?'video/webm':'image/png'});
+  });
+  const click=selector=>page.locator(selector).first().click({timeout:8000});
+  const wait=selector=>page.locator(selector).first().waitFor({timeout:12000});
+  await page.goto('http://127.0.0.1:4180/');
+  await wait('#media img:not(.preview)');
+  await page.waitForFunction(()=>document.querySelector('#info span').textContent.includes('Next ready'),null,{timeout:12000});
+  await click('#next');
+  await page.waitForFunction(()=>document.querySelector('#media video')?.currentTime>0,null,{timeout:12000});
+  assert.equal(downloads.filter(p=>p.endsWith('webm')).length,1);
+  await click('#prev');await click('#read');await click('#replies');
+  assert.equal(await page.locator('#panel article').count(),2);
+  await click('[data-post]');await wait('#post-41.highlight');await click('#close');
+  await click('#more');await click('#watch');
+  await click('#tools');await click('#layout');await wait('#items.gallery');
+  await click('#batch');await click('#confirm');
+  await page.waitForFunction(()=>document.querySelector('#total').textContent==='3');
+  await click('[data-page=saved]');await wait('#strip button');
+  await click('#grid');await click('#pick');await click('[data-tile="0"]');await click('#apply');await click('#confirm');
+  await page.waitForFunction(()=>document.querySelector('#total').textContent==='2');
+  count=4;
+  await click('#batch');await wait('#restore');
+  assert.match(await page.locator('#panel').innerText(),/1 new/);
+  await click('#confirm');
+  await page.waitForFunction(()=>document.querySelector('#total').textContent==='3');
+  await click('#batch');await click('#restore');await click('#confirm');
+  await page.waitForFunction(()=>document.querySelector('#total').textContent==='4');
+  await click('[data-page=watch]');await wait('.row em');await click('.row');
+  await click('[data-page=browse]');await wait('#strip button');
+  await click('#more');await click('#hide');await wait('.empty');
+  await click('#settings');await click('#hidden');await click('[data-restore]');await click('#close');
+  await wait('.row');await page.setViewportSize({width:390,height:844});
+  await click('.row');await wait('#strip button');
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),390);
+  await click('#back');await click('[data-page=saved]');await click('.row');await wait('#strip button');
+  await click('#more');await click('#delete-thread');await click('#confirm');await wait('.empty');
+  assert.deepEqual(errors,[]);
+  console.log('Passed playback, preload, replies, watches, gallery, incremental updates, restore, hide, phone layout and deletion.');
+}finally{await browser.close();}

@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ChanFlow · Reader</title>
+<link rel="stylesheet" href="/ui.css">
+<script type="module" src="/reader.js"></script>
+</head>
+<body>
+<aside>
+  <h1><i></i>ChanFlow</h1>
+  <nav id="destinations">
+    <button data-page="browse"><b data-icon="grid"></b>Browse</button>
+    <button data-page="saved"><b data-icon="save"></b>Downloads<span id="total"></span></button>
+    <button data-page="recent"><b data-icon="clock"></b>Recent</button>
+    <button data-page="watch"><b data-icon="eye"></b>Watching</button>
+  </nav>
+  <div class="label">Boards<button id="add" title="Find a board" aria-label="Find a board">+</button></div>
+  <nav id="boards"></nav>
+  <button id="settings" aria-label="Settings"><b data-icon="settings"></b>Settings</button>
+  <button id="keys" aria-label="Shortcuts"><b data-icon="keyboard"></b>Shortcuts</button>
+</aside>
+<section id="catalog">
+  <header><h2 id="name"></h2><button id="tools" title="View and filter" aria-label="View and filter"><b data-icon="tune"></b></button><button id="reload" title="Refresh" aria-label="Refresh"><b data-icon="refresh"></b></button></header>
+  <label><b data-icon="search"></b><input type="search" placeholder="Search threads" aria-label="Search threads"></label>
+  <div id="items"></div>
+</section>
+<main>
+  <header><button id="back" aria-label="Back to threads"><b data-icon="left"></b></button><div id="title"></div>
+  <button id="read" title="Discussion" aria-label="Discussion"><b data-icon="chat"></b><span></span></button>
+  <button id="batch" title="Save thread"><b data-icon="download"></b><span>Save thread</span></button>
+  <button id="more" title="Thread options" aria-label="Thread options"><b data-icon="more"></b></button></header>
+  <div id="stage">
+    <div id="media"></div>
+    <button id="prev" aria-label="Previous file"><b data-icon="left"></b></button>
+    <button id="next" aria-label="Next file"><b data-icon="right"></b></button>
+    <button id="exit" aria-label="Exit focus">×</button>
+  </div>
+  <footer>
+    <div id="info"><strong></strong><span></span></div>
+    <button id="grid" title="All files" aria-label="All files"><b data-icon="grid"></b></button>
+    <button id="save" title="Save file" aria-label="Save file"><b data-icon="save"></b></button>
+    <button id="expand" title="Focus" aria-label="Focus"><b data-icon="expand"></b></button>
+  </footer>
+  <div id="strip"></div>
+</main>
+<dialog><header><h2></h2><button id="close" aria-label="Close">×</button></header><div id="panel"></div></dialog>
+<output aria-live="polite"></output>
+<div id="queue" hidden><span></span><button id="cancel">Cancel</button></div>
+</body></html>
