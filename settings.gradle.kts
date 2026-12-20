@@ -5,3 +5,4 @@ dependencyResolutionManagement {
 }
 rootProject.name = "ChanFlow"
 include(":app")
+include(":mobile")

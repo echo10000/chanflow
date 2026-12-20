@@ -286,7 +286,13 @@ function show(index){
   };
   const cached=!saved.has(fileKey(f))&&preloader.get(mediaPath(f));
   if(cached)playerURL=URL.createObjectURL(cached);
-  media.src=playerURL||local(f);
+  if(video(f)&&!playerURL&&!saved.has(fileKey(f))&&location.hostname==='appassets.androidplatform.net'){
+    get(mediaPath(f)).then(response=>response.blob()).then(blob=>{
+      if(!media.isConnected)return;
+      playerURL=URL.createObjectURL(blob);
+      media.src=playerURL;
+    }).catch(()=>media.onerror());
+  }else media.src=playerURL||local(f);
   media.style.objectFit=prefs.fill?'cover':'contain';
   $('#media').replaceChildren(media);
   if(!video(f)&&!saved.has(fileKey(f))){
@@ -614,5 +620,13 @@ $('#grid').onclick=()=>{
     $('dialog').close();
     if(page==='saved')remove([...chosen]);else download([...chosen]);
   };
+};
+window.readerBack=()=>{
+  if($('dialog').open)$('dialog').close();
+  else if(document.body.classList.contains('focus'))$('#exit').click();
+  else if(narrow.matches&&document.body.classList.contains('viewing'))$('#back').click();
+  else if(page!=='browse')load('browse');
+  else return false;
+  return true;
 };
 load(page);
